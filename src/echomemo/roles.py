@@ -1,15 +1,16 @@
-"""Explicit fixed-role routes. A chat never selects a library through tool arguments."""
+"""One workbench per data root. Each connection stays pinned to one library."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
 import sqlite3
 from threading import Lock
 
-from .config import Config, ConfigError, load_config, profile_config_path
+from .config import Config, ConfigError, load_config
 from .errors import IndexErrorState, WriteError
 from .identity import settings_fingerprint
 from .modules import ModuleRegistry, load_modules
 from .recovery import LibraryStateError, existing_library_id
+from .role_registry import RoleRegistry
 from .service import EchoMemoService
 
 
@@ -57,6 +58,23 @@ class RoleSlot:
         self.retired = False
         self.live_index = None
         self.stamp = self.fingerprint = None
+        self._listing = None
+
+    def listing(self) -> tuple[Config, str]:
+        """Cache display metadata only. Opening a host or service still checks the actual binding."""
+        path = self.config.path
+        files = (path, self.module_path or path.with_name("modules.toml"),
+                 path.with_name(".echomemo-initialized"), self.config.data_dir / "index.sqlite")
+        try:
+            stamp = tuple(_stamp(file) for file in files)
+        except OSError as error:
+            raise WriteError("binding_unavailable", "Cannot verify the selected library.") from error
+        cached = self._listing
+        if cached is not None and cached[0] == stamp:
+            return cached[1], cached[2]
+        config, _, fingerprint = checked_settings(self.config, self.library_id, self.module_path)
+        self._listing = stamp, config, fingerprint
+        return config, fingerprint
 
     @contextmanager
     def acquire(self, fingerprint: str) -> Iterator[EchoMemoService | None]:
@@ -110,18 +128,86 @@ class RoleSlot:
 
 
 def fixed_routes(configs: list[Config]) -> dict[str, RoleSlot]:
-    """Only explicitly listed siblings may share a listener. Never scan a home directory."""
+    """Validate the libraries explicitly requested by a launcher, including older shortcuts."""
     first = configs[0]
-    home = first.path.parent.parent.parent
+    home = first.home
     routes = {}
-    names = set()
     for config in configs:
-        expected = profile_config_path(home, first.environment, config.profile)
-        if config.path != expected or config.environment != first.environment or config.server != first.server:
-            raise ConfigError("All roles must use HOME/ENV/PROFILE/config.toml under one home, environment and listener")
+        if home is None or config.home != home or config.server != first.server:
+            raise ConfigError("All requested roles must use the same data root and listener")
         identity = existing_library_id(config.memory.memory_dir, config.role_key)
-        if identity in routes or config.profile.casefold() in names:
-            raise ConfigError("Duplicate profile or library identity")
-        names.add(config.profile.casefold())
+        if identity in routes:
+            raise ConfigError("Duplicate library identity")
         routes[identity] = RoleSlot(config, identity)
     return routes
+
+
+class RoleDirectory:
+    """Load registered roles without starting their services or inspecting unrelated folders."""
+
+    def __init__(self, initial: dict[str, RoleSlot]):
+        self.initial = initial
+        self.primary = next(iter(initial.values())).config
+        self.home = self.primary.home
+        self._slots = initial.copy()
+        self._lock = Lock()
+        self.registry = RoleRegistry(self.home) if self.home is not None else None
+        self._registry_stamp = None
+        self._members = {}
+        if self.registry and not self.registry.path.exists():
+            # Source installations have no Windows bind step. Their first workbench initializes the list.
+            self.registry.install({key: slot.config.path for key, slot in initial.items()})
+        for slot in self._slots.values():
+            slot.live_index = self.live_index
+
+    def live_index(self, identity):
+        slot = self.get(identity)
+        service = slot.service if slot else None
+        return service.indexer if service else None
+
+    def get(self, identity, *, discover=False):
+        slot = self._slots.get(identity)
+        if slot is None and discover:
+            self.refresh(wanted=identity)
+            slot = self._slots.get(identity)
+        return slot
+
+    def _remember(self, slot):
+        slot.live_index = self.live_index
+        with self._lock:
+            self._slots.setdefault(slot.library_id, slot)
+
+    def add(self, config, identity):
+        if self.registry is None:
+            raise ConfigError("请从已部署的工作台接入角色。")
+        self.registry.add(identity, config.path)
+        self._remember(RoleSlot(config, identity))
+
+    def remove(self, identity):
+        if self.registry is not None:
+            self.registry.remove(identity)
+        with self._lock:
+            self._slots.pop(identity, None)
+
+    def snapshot(self):
+        with self._lock:
+            return list(self._slots.items())
+
+    def refresh(self, *, wanted=None):
+        if self.registry is None:
+            return
+        with self._lock:
+            stamp = _stamp(self.registry.path)
+            if stamp != self._registry_stamp:
+                self._members = self.registry.read()
+                self._registry_stamp = stamp
+            candidates = [(wanted, self._members.get(wanted))] if wanted else self._members.items()
+            missing = [(key, path) for key, path in candidates if path and key not in self._slots]
+        for identity, path in missing:
+            try:
+                slot = RoleSlot(load_config(path), identity)
+                slot.listing()
+            except (OSError, ValueError, WriteError):
+                # A missing, damaged or replaced library cannot substitute for its registered ID.
+                continue
+            self._remember(slot)

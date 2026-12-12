@@ -4,6 +4,12 @@
 
 从仓根运行，使用 `uv sync --locked --python 3.12` 准备的虚拟环境。下文 `python` 表示该环境的解释器。评测资料和输出目录放在仓外。先区分工具提供了什么、宿主送到了什么、助手实际做了什么。
 
+## 安装与角色隔离
+
+在临时数据根运行 `python -m pytest tests/test_portable.py tests/test_launcher.py tests/test_panel_actions.py`。核对首次绑定装好独立示例，旧双角色后台能用无参数入口打开，首次部署登记不同层级、环境的库和指定的外部旧库。重启时读取已有清单。用两套固定 MCP 参数并行写入同名原文，再分别查读和检查落盘位置。错误的库 ID 必须被拒绝。
+
+在 `web/` 运行 `npm run build` 和 `npx playwright test profiles.spec.mjs`。只传主配置启动，在同一页面切到沙悟净，核对 64 篇记忆。从示例页新建角色，确认落在 `profiles/`。另一窗口手动接入已有库后，原窗口应看到它并保留当前选择。
+
 ## 文本搬移和读写
 
 文本可携带性是独立验收项。运行 `python -m pytest tests/test_import_text.py tests/test_rebuild_text.py tests/test_text_window.py`。断开源目录，仅凭 Markdown 在新位置还原原文字节、编号、挂载顺序和有向边，再查读。检查缺失、损坏和未知数据库以及切换失败。入口在 `import_text.py`、`rebuild_text.py` 和 `text_window.py`，解析和索引仍走主流程。
@@ -22,7 +28,8 @@
 
 ### 查阅指引与回归
 
-- 通用导航只维护在 `installer.py` 的完整和精简规则中。工具参数由契约和 MCP 说明维护。修改 Boot 正文时检查 `briefing.py` 的渲染版本、离线缓存和工作台预览。保留用户开场白和 Core 原文。
+- 运行 `python -m pytest tests/test_installer_cli.py`。两种安装方式共用 `installer.py` 的唤醒、回忆、记录和共享规则。检查旧块替换、切换 `--boot-only`、重复安装和卸载，逐字节核对块外内容。另在新聊天和上下文压缩后核对规则是否各送达一份、助手是否在回复前直接唤醒。记下首次未收到工具和重试的区别。
+- 工具参数由契约和 MCP 说明维护。按大意查本库直接传 `method="vector"`，由当次调用报告结果。用 `tests/test_vector_settings.py::test_live_role_switches_without_reconnect` 在同一连接模拟开关变化、超时和恢复，分清调用失败与查询成功但没有命中。修改 Boot 正文时检查 `briefing.py` 的渲染版本、离线缓存和工作台预览。保留用户开场白和 Core 原文。
 - 运行 `python -X utf8 scripts/fold_role_check.py <新的输出目录>`，分开看安装规则和三期 Boot。旧示例 Core 也曾包含工具导航，复现实验时记录模板、Core 和宿主实际收到的内容。
 - 自主评测从用户原话开始。分开记录是否唤醒、首次列出工具、收到候选编号、打开正确原文和答对。只看总分会把漏启动、没发现工具、读错和判断错混在一起。问到查全时还要核对各来源的续页和宿主截短。
 - 位置对照用同题同轮。全样本保留未调用，另报双方都启动的子集。总 Token 含缓存，未缓存输入单列。题目改写和重复运行不能当作新经历。

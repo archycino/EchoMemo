@@ -126,8 +126,11 @@ class _Target:
         return self.config.server
 
     def matches(self, reply: dict | None) -> bool:
+        # A shortcut pins what it opens. Other libraries may appear or disappear independently.
+        bindings = reply.get("bindings") if reply else None
         return (reply is not None and reply.get("protocol") == PROTOCOL
-                and reply.get("version") == package_version() and reply.get("bindings") == self.bindings)
+                and reply.get("version") == package_version() and isinstance(bindings, dict)
+                and all(bindings.get(key) == value for key, value in self.bindings.items()))
 
     @property
     def url(self) -> str:
@@ -143,9 +146,9 @@ class _TrayTarget:
     role_key: str
 
     @classmethod
-    def new(cls, target: _Target) -> "_TrayTarget":
-        paths = tuple(str(config.path) for config in target.additional)
-        return cls(token_hex(16), paths, tuple(target.bindings), target.bindings[target.primary],
+    def new(cls, target: _Target, generation: str | None = None) -> "_TrayTarget":
+        # Preserve the tray record format, but pin only the entry. Recovery rediscovers its siblings.
+        return cls(generation or token_hex(16), (), (target.primary,), target.bindings[target.primary],
                    target.config.persona.self_name, target.config.role_key)
 
     @classmethod
@@ -324,12 +327,14 @@ class _Launcher:
             while True:
                 selected = instance is not None and instance.server == target.server
                 authenticated = instance.read("open") if selected else None
+                if target.matches(authenticated):
+                    return self._ready(instance, WorkerProcess.from_payload(authenticated))
                 reply = authenticated
-                if not selected or authenticated == {}:
+                # A legacy shortcut can explicitly request a sibling discovered after startup.
+                if not selected or authenticated == {} or (authenticated and target.additional
+                        and (authenticated.get("bindings") or {}).get(target.primary) == target.bindings[target.primary]):
                     reply = _post(target.server, "/status")
                 if target.matches(reply):
-                    if authenticated:
-                        return self._ready(instance, WorkerProcess.from_payload(authenticated))
                     if selected:
                         challenge = token_hex(16)
                         identity = instance._identity(challenge)
@@ -345,7 +350,7 @@ class _Launcher:
                         return None, None
                     raise ValueError("The service that answered was not the one just launched.")
                 if reply is not None:
-                    raise ValueError("The port is serving a different role set, configuration, or EchoMemo version.")
+                    raise ValueError("The port is serving a different library, configuration, or EchoMemo version.")
                 if process is not None and process.poll() is not None:
                     raise ValueError(f"The service exited before it was ready. See {self.log}")
                 if monotonic() >= deadline:
@@ -381,13 +386,13 @@ class _Launcher:
     def _status(self, also: list[Path], pinned: str | None) -> str:
         instance = self._instance(pinned)
         if instance is not None and instance.verified(token_hex(16)):
-            reply = _post(instance.server, "/status") or {}
+            reply = instance.read("open") or _post(instance.server, "/status") or {}
             service = f"Managed service at {_address(instance.server)}/panel/"
             status = f"{service} (EchoMemo {reply.get('version', '?')}, protocol v{reply.get('protocol', '?')})."
             if instance.stopping:
                 return status + " Stopping."
             bindings = reply.get("bindings") or {}
-            if not bindings.get(instance.primary) or not all(bindings.values()):
+            if not bindings.get(instance.primary):
                 return status + " Role configuration unavailable or changed. Check doctor, then panel restart."
             if reply.get("protocol") != PROTOCOL or reply.get("version") != package_version():
                 return status + " Client version differs. Restart with the matching program."
@@ -403,7 +408,7 @@ class _Launcher:
             return (f"Foreground service at {_address(target.server)}/panel/ "
                     f"(EchoMemo {package_version()}, protocol v{PROTOCOL}).")
         if reply is not None:
-            return "The configured port is occupied by a different service, role set, or version."
+            return "The configured port is occupied by a different service, library, or version."
         try:
             with file_lock(self.lifetime, timeout=0):
                 return "No managed service is running."
@@ -411,12 +416,7 @@ class _Launcher:
             return "The managed service is starting, stopping, or unreachable."
 
     def _show_tray(self, entry: Path, instance: _Instance, target: _Target, startup: bool) -> None:
-        tray = instance.tray
-        if tray is None:
-            tray = _TrayTarget.new(target)
-        else:
-            tray = replace(tray, fingerprint=target.bindings[target.primary],
-                           role_name=target.config.persona.self_name, role_key=target.config.role_key)
+        tray = _TrayTarget.new(target, instance.tray.generation if instance.tray else None)
         if tray != instance.tray:
             self._save(replace(instance, tray=tray))
         windows_tray.launch(entry, self.path, self.directory.name, tray.generation, startup=startup)
@@ -513,8 +513,7 @@ class _Launcher:
                     reply = opened or _post(instance.server, "/status")
                     bindings = reply.get("bindings") if reply else None
                     if (not reply or reply.get("version") != package_version() or reply.get("protocol") != PROTOCOL
-                            or not isinstance(bindings, dict) or set(bindings) != set(tray.libraries)
-                            or not all(_hex(value, 64) for value in bindings.values())):
+                            or not isinstance(bindings, dict) or not _hex(bindings.get(instance.primary), 64)):
                         raise ValueError("The selected libraries could not be confirmed.")
                     url = _panel_url(instance.server, instance.primary, bindings[instance.primary])
                     snapshot["url"] = url

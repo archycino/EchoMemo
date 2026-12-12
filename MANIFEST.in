@@ -8,9 +8,9 @@ recursive-include tests/windows *.cs
 recursive-include scripts/windows_entry *.cs
 include examples/fold/.gitattributes
 recursive-include examples/fold *.md *.json
-include examples/shawujing/README.md
-recursive-include examples/shawujing/Memory *.md
-recursive-include examples/shawujing/Vault *.md
+include examples/*/README.md examples/*/settings.toml
+recursive-include examples/*/Memory *.md
+recursive-include examples/*/Vault *.md
 recursive-include scripts *.py
 recursive-include tests *.py
 include web/*.tsx web/*.ts web/*.css web/*.html web/*.json web/*.mjs web/public/*.svg

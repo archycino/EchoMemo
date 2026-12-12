@@ -4,6 +4,8 @@
 .data/
 .echomemo.lock
 .echomemo-initialized
+.echomemo-roles.json
+.echomemo-roles.lock
 config.toml
 *.local.toml
 /Memory/

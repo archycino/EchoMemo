@@ -101,7 +101,7 @@ def test_first_open_and_concurrent_start_share_one_service(launch, monkeypatch, 
     assert json.loads(capsys.readouterr().out)[-1] == first.primary
 
 
-def test_group_selection_wrong_port_and_wrong_library_are_refused(launch, monkeypatch):
+def test_shortcuts_reuse_a_larger_role_set_but_reject_wrong_libraries(launch, monkeypatch):
     from echomemo.indexer import Indexer
     from echomemo.config import load_config
     from echomemo.modules import load_modules
@@ -116,8 +116,15 @@ def test_group_selection_wrong_port_and_wrong_library_are_refused(launch, monkey
     running = first._instance()
     opened = []
     monkeypatch.setattr(launcher.webbrowser, "open", lambda url, *, new: opened.append(url) or True)
-    with pytest.raises(ValueError, match="different role set"):
-        second.run("open", [], None)
+    second.run("open", [], None)
+    assert parse_qs(urlsplit(opened.pop()).fragment)["library"] == [launcher._Target.load(beta, [], None).primary]
+    first.run("open", [], running.primary)
+    assert parse_qs(urlsplit(opened.pop()).fragment)["library"] == [running.primary]
+    unrelated, third = launch("other", port)
+    settings = load_config(unrelated)
+    Indexer(settings, load_modules(settings))
+    with pytest.raises(ValueError, match="different library"):
+        third.run("open", [], None)
     with pytest.raises(ValueError, match="no longer contains"):
         first.run("open", [beta], "0" * 32)
     with pytest.raises(ValueError, match="different library"):
@@ -371,7 +378,7 @@ def test_tray_generation_survives_crash_but_cannot_manage_a_replacement(launch, 
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows worker process identity")
-def test_tray_recovery_declines_a_changed_additional_library(launch, tmp_path, monkeypatch):
+def test_tray_recovery_keeps_primary_and_rejects_a_replaced_sibling(launch, tmp_path, monkeypatch):
     from echomemo.config import load_config
     from echomemo.indexer import Indexer
     from echomemo.modules import load_modules
@@ -390,9 +397,10 @@ def test_tray_recovery_declines_a_changed_additional_library(launch, tmp_path, m
 
     entry.run("start", [additional], None, tray_entry=tmp_path / "EchoMemo.exe")
     original = entry._instance()
+    old_id = launcher._Target.load(additional, [], None).primary
     generation = original.tray.generation
     snapshot = entry.tray_action("status", generation, default_binding=(config, original.primary))
-    assert not snapshot["startup"]
+    assert snapshot["startup"]
     os.kill(snapshot["pid"], signal.SIGTERM)
     with launcher.file_lock(entry.lifetime, timeout=10):
         pass
@@ -400,9 +408,12 @@ def test_tray_recovery_declines_a_changed_additional_library(launch, tmp_path, m
     additional.parent.rename(tmp_path / "previous bravo")
     replacement.parent.rename(additional.parent)
     outcome = entry.tray_action("recover", generation)
-    assert outcome["state"] == "retry" and "role set" in outcome["error"]
-    assert entry._instance() == original
-    assert "No managed service" in entry.run("stop", [], original.primary)
+    assert outcome["state"] == "running"
+    assert entry._instance().primary == original.primary
+    assert set(launcher._post(original.server, "/status")["bindings"]) == {original.primary}
+    with pytest.raises(ValueError, match="no longer contains"):
+        launcher._Target.load(additional, [], old_id)
+    assert "stopped" in entry.run("stop", [], original.primary)
     assert retired == [(entry.directory.name, generation)]
     assert entry.tray_action("recover", generation)["state"] == "gone"
 

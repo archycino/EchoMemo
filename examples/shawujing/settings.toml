@@ -1,0 +1,14 @@
+[memory]
+timezone = "Asia/Shanghai"
+vault_dir = "Vault"
+core_order_ids = ["tpc_self", "tpc_character", "tpc_rules", "prf_safety_redlines"]
+top_k_active_topics = 5
+recent_window_days = 30
+max_recent_items = 8
+
+[folders."04_Luggage"]
+id_prefix = "lug_"
+half_life_days = 120.0
+recency_amplitude = 0.20
+monthly_archive = false
+protect_shrink = true

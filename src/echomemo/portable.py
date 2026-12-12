@@ -1,7 +1,7 @@
 """Fixed launcher for the Windows distribution."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,7 @@ from .atomic import replacement
 from .config import Config, load_config, select_config_path, validate_config_location
 from .errors import IndexErrorState, WriteError
 from .recovery import existing_library_id, file_lock, library_lock, routing_library_id
+from .role_registry import RoleRegistry, existing_role
 
 
 _BIND_HINT = '请在解压目录打开 PowerShell，并运行 .\\EchoMemo.exe bind --config "<角色配置路径>" | Out-Host。'
@@ -64,12 +65,24 @@ def _bind(args: argparse.Namespace) -> int:
     path = _default_file()
     config = load_config(args.config)
     modules = load_modules(config)
+    home = config.home
+    if args.home is not None:
+        requested = Path(os.path.abspath(args.home))
+        if requested not in config.path.parent.parents or (home is not None and requested != home):
+            raise ValueError("请核对数据根目录与默认角色配置的位置。")
+        home = requested
     root = config.memory.memory_dir
     if not root.is_dir():
         raise ValueError(f"角色的 Memory 目录不存在。\n{root}")
     path.parent.mkdir(parents=True, exist_ok=True)
     with file_lock(path.with_suffix(".lock")):
         previous = _read_default(path)
+        if args.also_config and (previous or not home):
+            raise ValueError("额外旧库仅在首次部署时指定。已部署后请在工作台中接入已有库。")
+        selected = {}
+        for old_path in args.also_config:
+            old, old_id = existing_role(old_path.absolute())
+            selected[old_id] = old.path
         if (previous is None and args.library_id is None and routing_library_id(root) is None
                 and (not config.data_dir.exists() or not any(config.data_dir.iterdir()))):
             # Only the first explicit bind may initialize a fresh library.
@@ -80,6 +93,17 @@ def _bind(args: argparse.Namespace) -> int:
                 raise ValueError("更换默认记忆库时，请先核对角色，再使用 bind --config ... --library-id <目标库 ID>。"
                                  "可用 doctor --mcp-args --config ... 查询目标库 ID。")
             bundle = path.parent.parent
+            if home is not None:
+                if previous is None:
+                    from .import_text import install_example
+
+                    server = load_config(config.path, use_environment=False).server
+                    for settings in sorted((bundle / "examples").glob("*/settings.toml")):
+                        installed = install_example(settings.parent, home, server)
+                        if installed:
+                            selected[installed["library_id"]] = Path(installed["config"])
+                selected[identity] = config.path
+                RoleRegistry(home).install(selected)
             stored_config = config.path.relative_to(bundle) if config.path.is_relative_to(bundle) else config.path
             saved = {"config": stored_config.as_posix(), "library_id": identity}
             with replacement(path, (json.dumps(saved, ensure_ascii=False, indent=2) + "\n").encode("utf-8")):
@@ -129,7 +153,7 @@ def _panel(args: argparse.Namespace) -> int:
     args.config, args.library_id = binding.config, binding.library_id
     entry = windows_tray.bundle_entry() if args.action in {"start", "open", "restart"} else None
     # The startup shortcut always resolves the current distribution default.
-    startup = (entry is not None and not args.also_config
+    startup = (entry is not None
                and (uses_default
                     or _startup_binding() == (validate_config_location(binding.config), binding.library_id)))
     return run_panel(args, tray_entry=entry, startup=startup)
@@ -196,6 +220,12 @@ def _mcp(args: argparse.Namespace) -> int:
         args.config = binding.config
     args.library_id = binding.library_id
     config, modules = _settings(args)
+    # The deployment selects the listener only. Keep the MCP role, path, modules and pinned ID.
+    default = _read_default(_default_file())
+    if default is not None and default.config != config.path:
+        primary = load_config(default.config)
+        if primary.home is not None and RoleRegistry(primary.home).read().get(binding.library_id) == config.path:
+            config = replace(config, server=primary.server)
     run_stdio(config, modules, online=True, library_id=binding.library_id)
     return 0
 
@@ -229,6 +259,9 @@ def main(argv: list[str] | None = None) -> int:
         commands = cli._add_commands(parser, portable=True)
         bind = commands.add_parser("bind", help="verify and save the default role for this distribution")
         bind.add_argument("--config", type=Path, required=True, help="role config.toml")
+        bind.add_argument("--home", type=Path, help="data root for a default role in a custom subdirectory")
+        bind.add_argument("--also-config", type=Path, action="append", default=[],
+                          help="include an existing library at initial setup (repeatable)")
         bind.add_argument("--library-id", help="confirm the target library when changing the default role")
         args = parser.parse_args(argv)
         if args.command == "bind":

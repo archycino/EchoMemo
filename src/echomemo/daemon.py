@@ -63,7 +63,7 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
     from .indexer import Indexer
     from .reading_store import dispatch_call
     from .recovery import existing_library_id
-    from .roles import RoleSlot, checked_settings, fixed_routes
+    from .roles import RoleDirectory, RoleSlot, checked_settings, fixed_routes
 
     class _RemoteCall(BaseModel):
         model_config = ConfigDict(extra="forbid", strict=True)
@@ -85,18 +85,10 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
         identity = existing_library_id(config.memory.memory_dir, config.role_key)
         routes = {identity: RoleSlot(config, identity, module_path)}
 
-    # Newly created panel libraries never expand the MCP allowlist.
-    panel_routes = routes.copy()
+    # Additional roles accept MCP calls only through a session opened for that exact library.
+    directory = RoleDirectory(routes)
     hosts = HostConnections()
     running_version = package_version()
-
-    def live_index(identity):
-        slot = panel_routes.get(identity)
-        service = slot.service if slot else None
-        return service.indexer if service else None
-
-    for slot in routes.values():
-        slot.live_index = live_index
 
     async def expire_hosts():
         while True:
@@ -113,7 +105,7 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
                 finally:
                     tasks.cancel_scope.cancel()
         finally:
-            for slot in list(panel_routes.values()):
+            for _, slot in directory.snapshot():
                 slot.close()
 
     app = FastAPI(title="EchoMemo", lifespan=lifespan)
@@ -133,10 +125,12 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
     def host(request: Request, payload: _HostEvent):
         identity = request.headers.get(_LIBRARY_HEADER)
         fingerprint = request.headers.get(_CONFIG_HEADER)
-        slot = routes.get(identity)
         if not _local_client(request):
             return JSONResponse(status_code=403, content={"code": "origin"})
-        if slot is None or not fingerprint or request.headers.get(_VERSION_HEADER) != running_version:
+        if not identity or not fingerprint or request.headers.get(_VERSION_HEADER) != running_version:
+            return JSONResponse(status_code=409, content={"code": "daemon_mismatch"})
+        slot = directory.get(identity, discover=payload.action in {"check", "open"})
+        if slot is None:
             return JSONResponse(status_code=409, content={"code": "daemon_mismatch"})
         binding = {"protocol": PROTOCOL, "version": running_version, "library_id": identity,
                    "fingerprint": fingerprint}
@@ -158,11 +152,12 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
     def call(request: Request, payload: _RemoteCall):
         identity = request.headers.get(_LIBRARY_HEADER)
         fingerprint = request.headers.get(_CONFIG_HEADER)
-        slot = routes.get(identity)
+        host_id = request.headers.get(_HOST_HEADER)
+        slot = directory.get(identity) if host_id is not None else routes.get(identity)
         mismatch = JSONResponse(status_code=409, content={"code": "daemon_mismatch"})
-        if slot is None or not fingerprint or "origin" in request.headers:
+        if slot is None or slot.retired or not fingerprint or "origin" in request.headers:
             return mismatch
-        if (host_id := request.headers.get(_HOST_HEADER)) is not None:
+        if host_id is not None:
             if not _local_client(request) or not hosts.check(host_id, identity, fingerprint):
                 return JSONResponse(status_code=409, content={"code": "daemon_unavailable"})
 
@@ -189,8 +184,8 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
 
     from .daemon_control import install as install_control
     from .panel import install
-    install_control(app, routes, control, connections=hosts.snapshot)
-    install(app, panel_routes, _http_error, connections=hosts.snapshot, service_log=service_log)
+    install_control(app, directory, control, connections=hosts.snapshot)
+    install(app, directory, _http_error, connections=hosts.snapshot, service_log=service_log)
     return app
 
 
@@ -309,6 +304,21 @@ class DaemonClient:
                 self._host_request(self._host_library, "close")
             except WriteError:
                 pass  # A stopped daemon has no records, and a missed close expires.
+
+    def boot(self, *, refresh: bool) -> str:
+        """Let the CLI open the same verified role as a host, even before the first panel visit."""
+        if self._routing_identity() is None:
+            return self.call("memory_boot", {"refresh": refresh})
+        try:
+            self.open_host("EchoMemo CLI", package_version())
+        except WriteError as error:
+            if isinstance(error.__cause__, _EARLY_FAILURES):
+                raise DaemonUnavailable("The connection failed before dispatch") from error
+            raise
+        try:
+            return self.call("memory_boot", {"refresh": refresh}, host_required=True)
+        finally:
+            self.close_host()
 
     def call(self, tool: str, arguments: Mapping[str, object], *, host_required: bool = False,
              metadata: dict[str, str] | None = None) -> str | dict:

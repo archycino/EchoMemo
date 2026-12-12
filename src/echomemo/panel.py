@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import sqlite3
 from stat import S_IMODE
 import subprocess
 import sys
@@ -24,18 +25,19 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from .config import load_config, profile_config_path, nonempty_string
+from .config import load_config, nonempty_string
 from .installer import create_profile
 from .indexer import Indexer
 from .modules import load_modules
 from .contracts import validate_arguments
-from .errors import WriteError
+from .errors import IndexErrorState, WriteError
 from .panel_actions import Create, Input, Organize, Search, Target, catalog, create, organize, search, save_document
 from . import reading_store, panel_history, panel_sharing as shares
 from .panel_delete import DeleteRole, delete_role
 from .read_snapshot import read_snapshot
 from .relations import RELATION_FIELDS
-from .roles import RoleSlot, checked_settings
+from .roles import checked_settings
+from .role_registry import existing_role
 from .recovery import existing_library_id, library_lock
 
 
@@ -95,6 +97,10 @@ class NewRole(Target):
     profile: str
     name: str
     user: str = ""
+
+
+class AttachRole(Target):
+    path: str
 
 
 class RecallSettings(Target):
@@ -306,10 +312,11 @@ def install(app, routes, error_status, *, connections, service_log):
 
     @panel.post("/roles")
     def roles():
+        routes.refresh()
         result = []
-        for library, slot in list(routes.items()):
+        for library, slot in routes.snapshot():
             try:
-                config, _, fingerprint = checked_settings(slot.config, library, slot.module_path)
+                config, fingerprint = slot.listing()
             except WriteError:
                 config, fingerprint = slot.config, None
             result.append(_role(library, config, fingerprint))
@@ -417,25 +424,36 @@ def install(app, routes, error_status, *, connections, service_log):
     @panel.post("/roles/create")
     def new_role(edit: NewRole):
         def add(service):
-            base = service.config
-            home = base.path.parent.parent.parent
-            if base.path != profile_config_path(home, base.environment, base.profile):
-                raise WriteError("invalid_role", "请在标准角色目录下创建同环境角色。")
-            path = create_profile(home, base.environment, edit.profile.strip(),
+            home = routes.home
+            if home is None:
+                raise WriteError("invalid_role", "请从已部署的工作台新建角色。")
+            path = create_profile(home, "profiles", edit.profile.strip(),
                                   name=edit.name.strip(), user_label=edit.user.strip() or None,
-                                  server=load_config(base.path, use_environment=False).server)
+                                  server=load_config(routes.primary.path, use_environment=False).server)
             config = load_config(path)
             Indexer(config, load_modules(config))
             identity = existing_library_id(config.memory.memory_dir, config.role_key)
-            slot = RoleSlot(config, identity)
-            slot.live_index = routes[edit.library].live_index
             _, _, fingerprint = checked_settings(config, identity)
-            routes[identity] = slot
+            routes.add(config, identity)
             return _role(identity, config, fingerprint)
         try:
             return run(edit, add)
         except (OSError, ValueError) as error:
             raise WriteError("create_failed", f"请检查角色标识和目录。{error}") from error
+
+    @panel.post("/roles/attach")
+    def attach_role(edit: AttachRole):
+        def attach(_service):
+            try:
+                config, identity = existing_role(Path(edit.path.strip().strip('"')))
+                if routes.get(identity) is not None:
+                    raise WriteError("already_attached", "这个库已经接入，请在顶栏选择它。")
+                _, _, fingerprint = checked_settings(config, identity)
+                routes.add(config, identity)
+                return _role(identity, config, fingerprint)
+            except (OSError, ValueError, IndexErrorState, sqlite3.Error) as error:
+                raise WriteError("attach_failed", f"无法接入，请选择已初始化的角色文件夹或 config.toml。{error}") from error
+        return run(edit, attach)
 
     @panel.post("/sharing")
     def grants(query: Target):

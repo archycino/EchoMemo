@@ -6,6 +6,8 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
+  useMemo,
   useState,
   useRef,
 } from "react";
@@ -418,9 +420,34 @@ function App() {
       .catch((e) => setError(String(e)))
       .finally(() => setStarting(false));
   }, []);
-  const library = role?.library;
+  const roleEvents = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
-    if (!role || switching) return;
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("echomemo.roles");
+    roleEvents.current = channel;
+    let pending: AbortController | undefined;
+    // Only a membership or settings change in another window needs a new list.
+    channel.onmessage = () => {
+      pending?.abort();
+      const request = (pending = new AbortController());
+      api<Role[]>("roles", {}, request.signal)
+        .then((rs) => {
+          if (!request.signal.aborted) setRoles(rs);
+        })
+        .catch(() => {
+          // Keep the last list while the service is unavailable.
+        });
+    };
+    return () => {
+      pending?.abort();
+      channel.close();
+      roleEvents.current = null;
+    };
+  }, []);
+  const library = role?.library;
+  // A reload immediately after the switch must reopen the role already shown on screen.
+  useLayoutEffect(() => {
+    if (!role) return;
     const { library, fingerprint } = role;
     const link = new URLSearchParams(window.location.hash.slice(1));
     if (link.has("library") && link.has("fingerprint")) {
@@ -433,6 +460,10 @@ function App() {
         window.history.replaceState(window.history.state, "", "#" + link);
       }
     }
+  }, [role]);
+  useEffect(() => {
+    if (!role || switching) return;
+    const { library } = role;
     function remember() {
       try {
         localStorage.setItem(readingKey, JSON.stringify({ library, node }));
@@ -574,6 +605,7 @@ function App() {
   }
   const open = (id: string) => navigate({ role: role!, node: id });
   function applyRole(next: Role) {
+    roleEvents.current?.postMessage("updated");
     setRoles((old) => old.map((r) => (r.library === next.library ? next : r)));
     setTarget({ role: next, node });
   }
@@ -806,6 +838,28 @@ function App() {
   const savedIds = new Set<string>();
   for (const [k, d] of drafts)
     if (JSON.parse(k)[0] === role?.library && dirty(d)) savedIds.add(d.base.id);
+  const roleLabels = useMemo(() => {
+    const names = new Set<string>();
+    const keys = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const r of roles) {
+      const key = `${r.environment}/${r.profile}`;
+      if (names.has(r.name)) duplicates.add(r.name);
+      if (keys.has(key)) duplicates.add(key);
+      names.add(r.name);
+      keys.add(key);
+    }
+    return roles.map((r) => {
+      const key = `${r.environment}/${r.profile}`;
+      const detail = duplicates.has(key)
+        ? r.memory_path.replace(/[\\/]Memory$/, "")
+        : key;
+      return {
+        detail,
+        name: duplicates.has(r.name) ? `${r.name} · ${detail}` : r.name,
+      };
+    });
+  }, [roles]);
   const select = (
     <select
       aria-label="切换角色"
@@ -818,14 +872,9 @@ function App() {
       <option value="" disabled>
         选择角色
       </option>
-      {roles.map((r) => (
+      {roles.map((r, i) => (
         <option key={r.library} disabled={!r.fingerprint} value={r.library}>
-          {r.name}
-          {roles.some(
-            (other) => other.library !== r.library && other.name === r.name,
-          )
-            ? ` · ${r.environment}/${r.profile}`
-            : ""}
+          {roleLabels[i].name}
           {!r.fingerprint ? "（不可用）" : ""}
         </option>
       ))}
@@ -1132,11 +1181,18 @@ function App() {
                 mark={markIdentity}
                 apply={applyRole}
                 choose={(r) => navigate({ role: r })}
-                added={(r) => setRoles((old) => [...old, r])}
+                added={(r) => {
+                  roleEvents.current?.postMessage("added");
+                  setRoles((old) => [
+                    ...old.filter((item) => item.library !== r.library),
+                    r,
+                  ]);
+                }}
                 nodes={view.nodes}
                 lock={setBusy}
                 drafts={savedIds.size}
                 deleted={(warning) => {
+                  roleEvents.current?.postMessage("removed");
                   const rest = roles.filter((r) => r.library !== role.library);
                   setRoles(rest);
                   setView(empty);
@@ -1325,7 +1381,7 @@ function App() {
               {roles.length === 0 && (
                 <p>请先启动一个已配置的角色，再重新加载工作台。</p>
               )}
-              {roles.map((r) => (
+              {roles.map((r, i) => (
                 <button
                   key={r.library}
                   disabled={!r.fingerprint}
@@ -1337,7 +1393,7 @@ function App() {
                   <span>
                     <b>{r.name}</b>
                     <small>
-                      {r.environment} / {r.profile}
+                      {roleLabels[i].detail}
                       {!r.fingerprint ? " · 不可用" : ""}
                     </small>
                   </span>

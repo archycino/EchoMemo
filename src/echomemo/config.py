@@ -18,7 +18,9 @@ from .models import Layer
 TOPIC_FOLDER = "00_Topics"
 DEFAULT_DETAIL_FOLDER = "03_Journal"
 PROFILE_ENVIRONMENTS = ("profiles", "dev", "demo")
+EXAMPLE_PROFILE = "shawujing"
 CONFIG_NAME = "config.toml"
+ROLE_LIST = ".echomemo-roles.json"
 _PROFILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 _OPENING_FIELD = re.compile(r"\{(角色名|用户称呼)\}")
 _ADDRESS_SENTENCE = "你称呼对方为「{用户称呼}」。"
@@ -148,6 +150,14 @@ class Config:
     def role_key(self) -> str:
         """Stable journal identity. Display names can change independently."""
         return f"{self.environment}/{self.profile}"
+
+    @property
+    def home(self) -> Path | None:
+        """A registered library can live in a custom subdirectory of its data root."""
+        root = self.path.parent.parent.parent
+        if self.path == profile_config_path(root, self.environment, self.profile):
+            return root
+        return next((parent for parent in self.path.parent.parents if (parent / ROLE_LIST).is_file()), None)
 
     def folder_policy(self, folder: str) -> FolderPolicy:
         return self.folders.get(folder.casefold(), default_folder_policy(folder))

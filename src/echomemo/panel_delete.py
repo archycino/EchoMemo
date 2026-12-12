@@ -101,13 +101,13 @@ def delete_role(routes, edit):
                         moved.append(path)
                     if config.environment == "profiles":
                         ShareStore(home).forget_library(pairing_key(config, edit.library))
+                    routes.remove(edit.library)
                 except Exception:
                     for path in reversed(moved):
                         (staged / path.name).rename(path)
                     staged.rmdir()
                     raise
                 slot.retired = True
-                routes.pop(edit.library, None)
             warnings = []
             for folder, remove in ((vectors, _remove_vectors), (staged, shutil.rmtree)):
                 try:

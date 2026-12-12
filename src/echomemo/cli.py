@@ -78,20 +78,26 @@ def _init(args: argparse.Namespace) -> int:
         if args.rule_file is None:
             if args.skill_dir is not None or args.uninstall or args.boot_only:
                 raise InstallError("--skill-dir, --boot-only and --uninstall require --rule-file")
-            if args.home is None or args.env is None or args.profile is None:
-                raise InstallError("To create a role, set --home, --env and --profile")
+            if args.home is None or args.profile is None:
+                raise InstallError("To create a role, set --home and --profile")
+            environment = args.env or "profiles"
             if args.from_markdown:
                 from .import_text import import_text
                 if args.sample or args.identity is not None:
                     raise InstallError("--from-markdown cannot be combined with --sample or --identity")
-                report = import_text(args.from_markdown, args.home, args.env, args.profile,
+                report = import_text(args.from_markdown, args.home, environment, args.profile,
                                      name=args.name, user_label=args.user_label)
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 0
             config_path = create_profile(
-                args.home, args.env, args.profile, name=args.name, user_label=args.user_label, sample=args.sample,
+                args.home, environment, args.profile, name=args.name, user_label=args.user_label, sample=args.sample,
                 identity=args.identity,
             )
+            # Publish a usable identity at creation. Workbench discovery never initializes unknown folders.
+            from .indexer import Indexer
+
+            config = load_config(config_path, use_environment=False)
+            Indexer(config, load_modules(config))
             print(f"EchoMemo role created: {config_path}")
             return 0
         if any(value is not None for value in profile_options):
@@ -125,7 +131,7 @@ def _boot(args: argparse.Namespace) -> int:
 
         try:
             with DaemonClient(config, registry, library_id=args.library_id) as client:
-                emit(client.call("memory_boot", {"refresh": args.refresh}))
+                emit(client.boot(refresh=args.refresh))
                 return 0
         except DaemonUnavailable:
             pass
@@ -186,7 +192,7 @@ def add_panel_arguments(command: argparse.ArgumentParser, *, require_config: boo
                          default="open", nargs="?")
     command.add_argument("--config", type=Path, required=require_config, help="role config.toml")
     command.add_argument("--also-config", type=Path, action="append", default=[],
-                         help="also serve this initialized sibling profile (repeatable)")
+                         help="verify an additional role on startup (registered libraries appear automatically)")
     command.add_argument("--library-id", help="pin the initialized role, even if the path is later reused")
 
 
@@ -208,7 +214,7 @@ def _add_commands(parser: argparse.ArgumentParser, *, portable: bool = False):
     rebuild.add_argument("--from-markdown", action="store_true",
                          help="offline: build a new database solely from Memory, backing up prior local state")
     rebuild.set_defaults(handler=_rebuild)
-    init = commands.add_parser("init", help="create a role or install client rules")
+    init = commands.add_parser("init", help="create a role (default: profiles) or install client rules")
     init.set_defaults(handler=_init)
     _role_arguments(init)
     init.add_argument("--from-markdown", type=Path, metavar="DIRECTORY",
@@ -236,7 +242,7 @@ def _add_commands(parser: argparse.ArgumentParser, *, portable: bool = False):
     serve = commands.add_parser("serve", help="start the local EchoMemo daemon")
     _config_arguments(serve)
     serve.add_argument("--also-config", type=Path, action="append", default=[],
-                       help="also serve this initialized sibling profile (repeatable, requires pinned clients)")
+                       help="verify an additional role on startup (registered libraries appear automatically)")
     for client in (boot, mcp):
         pin_help = "pin the initialized library for multi-role service or offline use"
         if portable and client is mcp:

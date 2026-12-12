@@ -220,23 +220,29 @@ function RoleSettings({ choose, added, ...props }: RoleSettingsProps) {
   const { role, busy, lock } = props;
   const editor = useRoleEditor(props);
   const { get, edit } = editor;
-  const [creating, create] = useState(false);
+  const [mode, setMode] = useState<"create" | "attach" | null>(null);
+  const attaching = mode === "attach";
   const [createError, fail] = useState("");
-  const [created, setCreated] = useState<Role>();
+  const [created, setCreated] = useState<{ role: Role; attached: boolean }>();
   const notify = usePanelToast();
+  function show(mode: "create" | "attach" | null) {
+    setMode(mode);
+    fail("");
+    setCreated(undefined);
+  }
   async function add(data: FormData) {
     lock(true);
     fail("");
     setCreated(undefined);
     try {
-      const next = await api<Role>("roles/create", {
+      const next = await api<Role>(`roles/${mode}`, {
         ...binding(role),
         ...Object.fromEntries(data),
       });
       added(next);
-      create(false);
-      setCreated(next);
-      notify("已创建 " + next.name);
+      setMode(null);
+      setCreated({ role: next, attached: attaching });
+      notify((attaching ? "已接入 " : "已创建 ") + next.name);
     } catch (e) {
       fail((e as Error).message);
     } finally {
@@ -258,25 +264,21 @@ function RoleSettings({ choose, added, ...props }: RoleSettingsProps) {
           </span>
           <strong>{role.name}</strong>
         </div>
-        <button
-          disabled={busy || creating}
-          onClick={() => {
-            create(true);
-            fail("");
-            setCreated(undefined);
-          }}
-        >
-          <Plus />
-          新建角色
-        </button>
+        <div className="folderButtons">
+          <button disabled={busy || !!mode} onClick={() => show("attach")}>
+            <FolderOpen />
+            接入已有库
+          </button>
+          <button disabled={busy || !!mode} onClick={() => show("create")}>
+            <Plus />
+            新建角色
+          </button>
+        </div>
       </div>
-      {creating && (
+      {mode && (
         <Modal
           cancel={() => {
-            if (!busy) {
-              create(false);
-              fail("");
-            }
+            if (!busy) show(null);
           }}
         >
           <form
@@ -286,50 +288,65 @@ function RoleSettings({ choose, added, ...props }: RoleSettingsProps) {
               if (!busy) void add(new FormData(e.currentTarget));
             }}
           >
-            <h2>新建角色</h2>
-            <p>
-              在 {role.environment}{" "}
-              中创建独立记忆库。创建后可以从角色列表切换过去。
-            </p>
-            <label>
-              角色标识
-              <input
-                required
-                disabled={busy}
-                name="profile"
-                pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,63}"
-                autoFocus
-              />
-              <small>
-                以字母或数字开头，可以包含下划线或短横线。创建后固定。
-              </small>
-            </label>
-            <label>
-              显示名
-              <input required disabled={busy} name="name" />
-            </label>
-            <label>
-              对你的称呼
-              <input name="user" disabled={busy} placeholder="可留空" />
-            </label>
+            <h2>{attaching ? "接入已有库" : "新建角色"}</h2>
+            {attaching ? (
+              <>
+                <p>接入后可在顶栏切换。记忆保留在原位置，聊天连接保持不变。</p>
+                <label>
+                  角色库路径
+                  <input
+                    required
+                    autoFocus
+                    name="path"
+                    disabled={busy}
+                    placeholder="粘贴角色文件夹或 config.toml 的完整路径"
+                  />
+                  <small>
+                    请选择已初始化的 EchoMemo 库，文件夹中应有 config.toml 和
+                    Memory。
+                  </small>
+                </label>
+              </>
+            ) : (
+              <>
+                <p>
+                  新角色保存在 profiles
+                  目录中。创建后可在顶栏切换，聊天连接保持不变。
+                </p>
+                <label>
+                  角色标识
+                  <input
+                    required
+                    disabled={busy}
+                    name="profile"
+                    pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,63}"
+                    autoFocus
+                  />
+                  <small>
+                    以字母或数字开头，可以包含下划线或短横线。创建后固定。
+                  </small>
+                </label>
+                <label>
+                  显示名
+                  <input required disabled={busy} name="name" />
+                </label>
+                <label>
+                  对你的称呼
+                  <input name="user" disabled={busy} placeholder="可留空" />
+                </label>
+              </>
+            )}
             {createError && (
               <p className="panelNotice" role="alert">
                 {createError}
               </p>
             )}
             <div className="selectionActions">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  create(false);
-                  fail("");
-                }}
-              >
+              <button type="button" disabled={busy} onClick={() => show(null)}>
                 取消
               </button>
               <button className="primary" disabled={busy}>
-                创建角色
+                {attaching ? "接入此库" : "创建角色"}
               </button>
             </div>
           </form>
@@ -365,14 +382,14 @@ function RoleSettings({ choose, added, ...props }: RoleSettingsProps) {
         </div>
         <EditorActions {...{ editor, busy }} />
       </form>
-      {!creating && created && (
+      {!mode && created && (
         <div className="selectionActions">
           <button
             className="panelButton"
             disabled={busy}
-            onClick={() => choose(created)}
+            onClick={() => choose(created.role)}
           >
-            切换到新角色
+            {created.attached ? `切换到${created.role.name}` : "切换到新角色"}
           </button>
         </div>
       )}

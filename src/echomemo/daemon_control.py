@@ -112,17 +112,21 @@ def install(app: "FastAPI", routes, control: Control | None, *, connections) -> 
         except ValueError:
             return False
 
-    def settings():
+    def settings(selected, *, listing=False):
         bindings = {}
-        for library, slot in routes.items():
+        for library, slot in selected:
             try:
-                _, _, bindings[library] = checked_settings(slot.config, library, slot.module_path)
+                if listing:
+                    _, bindings[library] = slot.listing()
+                else:
+                    _, _, bindings[library] = checked_settings(slot.config, library, slot.module_path)
             except WriteError:
                 bindings[library] = None
         return {"protocol": PROTOCOL, "version": running_version, "bindings": bindings}
 
     def signed_open(challenge: str):
-        payload = settings()
+        # Opening the managed entry never waits for unrelated sibling databases.
+        payload = settings(routes.initial.items())
         if control.process is not None:
             payload.update(pid=control.process.pid, created=control.process.created)
         encoded = b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
@@ -132,7 +136,8 @@ def install(app: "FastAPI", routes, control: Control | None, *, connections) -> 
     def status(request: Request):
         if not local(request):
             return Response(status_code=403)
-        return settings()
+        routes.refresh()
+        return settings(routes.snapshot(), listing=True)
 
     @app.post(CONTROL + "/control", include_in_schema=False)
     def manage(request: Request):

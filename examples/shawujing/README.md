@@ -14,27 +14,12 @@
 
 ## 导入方式
 
-这是随项目发布、用于日常开发测试的标准角色。公开原稿保存在本目录。测试时导入独立的演示库，在演示库里修改或写入记忆。若本机已有 `demo/shawujing/config.toml`，直接打开已有角色。以下为从源码仓库首次导入的命令；Windows 发行包按包根目录的 `DEPLOY.md` 操作。
+Windows 安装包首次绑定个人角色时，会在同一数据根的 `demo/shawujing/` 下安装独立示例。直接从工作台顶栏切换即可，聊天的 MCP 连接保持原样。日常使用保留这份运行库中的改动。安装说明见 [DEPLOY.md](../../DEPLOY.md)。
+
+以下命令用于从源码首次建立演示库。若已有 `demo/shawujing/config.toml`，直接打开原库。随包原稿只作导入来源。
 
 ```powershell
 uv run echomemo init --from-markdown examples/shawujing/Memory --home ../EchoMemoLocal --env demo --profile shawujing --name "沙悟净（示例）"
 ```
 
-如需启用随附的外部参考资料、核心排序与动态展开示范，可将 `examples/shawujing/Vault/` 复制到新角色目录下，并把下面的设置合入其 `config.toml`。已存在的表只补相应字段。
-
-```toml
-[memory]
-timezone = "Asia/Shanghai"
-vault_dir = "Vault"
-core_order_ids = ["tpc_self", "tpc_character", "tpc_rules", "prf_safety_redlines"]
-top_k_active_topics = 5
-recent_window_days = 30
-max_recent_items = 8
-
-[folders."04_Luggage"]
-id_prefix = "lug_"
-half_life_days = 120.0
-recency_amplitude = 0.20
-monthly_archive = false
-protect_shrink = true
-```
+从源码手动导入后，把 `examples/shawujing/Vault/` 复制到新角色目录，把 [settings.toml](settings.toml) 的字段合入该角色的 `config.toml`，即可启用外部参考资料、核心排序、动态展开和行囊目录设置。已有表只补缺少的字段。

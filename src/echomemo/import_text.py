@@ -7,8 +7,8 @@ import stat
 from tempfile import TemporaryDirectory
 
 from .config import (
-    DEFAULT_DETAIL_FOLDER, TOPIC_FOLDER, is_valid_path_component, load_config, profile_config_path,
-    validate_config_location,
+    DEFAULT_DETAIL_FOLDER, EXAMPLE_PROFILE, TOPIC_FOLDER, ServerConfig, is_valid_path_component, load_config,
+    profile_config_path, validate_config_location,
 )
 from .installer import InstallError, create_profile
 from .modules import load_modules
@@ -145,7 +145,8 @@ def _publish(staged, target):
         raise InstallError(f"导入未发布。如果 {target} 中已有导入文件，请先移走后重试。") from error
 
 
-def import_text(source: Path, home: Path, environment: str, profile: str, *, name=None, user_label=None) -> dict:
+def import_text(source: Path, home: Path, environment: str, profile: str, *, name=None, user_label=None,
+                server: ServerConfig | None = None, example: Path | None = None) -> dict:
     """Copy Markdown into a fresh role and index it without opening source state."""
     source = Path(os.path.abspath(source))
     if not source.is_dir() or source.is_symlink() or source.is_junction() or source.resolve() != source:
@@ -157,7 +158,9 @@ def import_text(source: Path, home: Path, environment: str, profile: str, *, nam
         raise InstallError(f"目标角色必须在源目录 {source} 之外。")
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix=".import-") as work:
-        staged = create_profile(Path(work), environment, profile, name=name, user_label=user_label)
+        staged = create_profile(Path(work), environment, profile, name=name, user_label=user_label, server=server)
+        if example is not None:
+            _stage_example(example, staged)
         config = load_config(staged, use_environment=False)
         issues = []
         copied = _copy_markdown(source, config.memory.memory_dir, issues)
@@ -167,5 +170,33 @@ def import_text(source: Path, home: Path, environment: str, profile: str, *, nam
         rebuilt = rebuild_text(config, load_modules(config))
         result = {key: rebuilt[key] for key in ("indexed", "topics", "mounts", "relations", "library_id", "issues")}
         result["issues"] = sorted(issues + result["issues"], key=lambda item: (item["rel_path"], item["code"]))
+        if example is not None and (result["issues"] or result["indexed"] != copied):
+            raise InstallError(f"示例记忆未能完整导入，请核对 {source}。")
         _publish(staged.parent, target)
     return dict(result, config=str(target / staged.name), copied=copied)
+
+
+def _stage_example(sample: Path, staged: Path) -> None:
+    issues = []
+    vault = sample / "Vault"
+    for relative in _source_files(vault, issues) if vault.exists() else ():
+        raw, _ = _read_file(sample / "Vault" / relative)
+        destination = staged.parent / "Vault" / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as stream:
+            stream.write(raw)
+    if issues or (vault.exists() and not (staged.parent / "Vault").is_dir()):
+        raise InstallError(f"示例参考资料不完整，请核对 {sample / 'Vault'}。")
+    settings, _ = _read_file(sample / "settings.toml")
+    with staged.open("ab") as stream:
+        stream.write(b"\n" + settings)
+
+
+def install_example(sample: Path, home: Path, server: ServerConfig) -> dict | None:
+    """Install the distribution example in demo, outside personal sharing grants."""
+    target = profile_config_path(home, "demo", sample.name).parent
+    if target.exists() or target.is_symlink() or target.is_junction():
+        return
+    name = "沙悟净（示例）" if sample.name == EXAMPLE_PROFILE else sample.name
+    return import_text(sample / "Memory", home, "demo", sample.name, name=name,
+                       server=server, example=sample)

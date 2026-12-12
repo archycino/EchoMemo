@@ -9,6 +9,7 @@ from threading import Thread
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
+import httpx
 from anyio.streams.buffered import BufferedByteReceiveStream
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -41,6 +42,170 @@ def _mcp_args(config, capsys):
     capsys.readouterr()
     assert portable.main(["doctor", "--mcp-args", "--config", str(config)]) == 0
     return json.loads(capsys.readouterr().out)
+
+
+def test_personal_setup_installs_an_independent_example_only_once(bundle, tmp_path, capsys, free_tcp_port):
+    source = Path(__file__).resolve().parents[1] / "examples" / "shawujing"
+    shutil.copytree(source, bundle / "examples" / "shawujing")
+    home = tmp_path / "用户 记忆"
+    assert portable.main(["init", "--home", str(home), "--profile", "atlas", "--name", "星图",
+                          "--identity", "我叫星图。"]) == 0
+    personal = home / "profiles/atlas/config.toml"
+    with personal.open("a", encoding="utf-8") as stream:
+        stream.write(f"\n[server]\nport = {free_tcp_port}\n")
+    personal_args = _mcp_args(personal, capsys)
+    assert portable.main(["bind", "--config", str(personal)]) == 0
+    demo = home / "demo/shawujing/config.toml"
+    config = load_config(demo)
+    assert config.server == load_config(personal).server
+    assert config.persona.self_name == "沙悟净（示例）"
+    assert config.memory.core_order_ids[0] == "tpc_self"
+    assert config.folder_policy("04_Luggage").id_prefix == "lug_"
+    for name, count in (("Memory", 64), ("Vault", 3)):
+        documents = list((source / name).rglob("*.md"))
+        assert len(documents) == len(list((demo.parent / name).rglob("*.md"))) == count
+        for original in documents:
+            assert (demo.parent / original.relative_to(source)).read_bytes() == original.read_bytes()
+    assert len(list(personal.parent.joinpath("Memory").rglob("*.md"))) == 1
+    demo_args = _mcp_args(demo, capsys)
+    assert demo_args[-1] != personal_args[-1]
+    saved = json.loads((bundle / "deployment/default.json").read_bytes())
+    assert saved["library_id"] == personal_args[-1] and Path(saved["config"]) == personal
+    original = demo.read_bytes() + b"\n# keep local edits\n"
+    demo.write_bytes(original)
+    assert portable.main(["bind", "--config", str(personal)]) == 0
+    assert _mcp_args(demo, capsys) == demo_args and demo.read_bytes() == original
+    demo.parent.rename(tmp_path / "retired")
+    assert portable.main(["bind", "--config", str(personal)]) == 0
+    assert not demo.parent.exists()
+
+
+def test_failed_example_import_preserves_personal_library_and_can_retry(bundle, tmp_path, capsys):
+    sample = bundle / "examples" / "shawujing"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "examples" / "shawujing", sample)
+    (sample / "Memory/bad.md").write_bytes(b"\xff")
+    home = tmp_path / "data"
+    assert portable.main(["init", "--home", str(home), "--profile", "atlas"]) == 0
+    personal = home / "profiles/atlas/config.toml"
+    args = _mcp_args(personal, capsys)
+    assert portable.main(["bind", "--config", str(personal)]) == 1
+    assert not (bundle / "deployment/default.json").exists()
+    assert not (home / "demo/shawujing").exists()
+    (sample / "Memory/bad.md").unlink()
+    assert portable.main(["bind", "--config", str(personal)]) == 0
+    assert _mcp_args(personal, capsys) == args
+    assert (home / "demo/shawujing/config.toml").exists()
+
+
+def test_one_desktop_entry_registers_libraries_once_and_keeps_each_chat_pinned(
+        bundle, tmp_path, monkeypatch, capsys, free_tcp_port):
+    home = tmp_path / "data"
+    server = ServerConfig("127.0.0.1", free_tcp_port)
+    first = create_profile(home, "profiles", "atlas", name="星图", server=server, identity="我是星图。")
+    demo = create_profile(home, "demo", "shawujing", name="沙悟净（示例）", server=server, identity="我是沙悟净。")
+    external = create_profile(tmp_path / "旧数据", "profiles", "external", name="旧伙伴")
+    nested = create_profile(home, "dev", "field", name="野外")
+    custom = home / "项目" / "第一组" / "自定义目录"
+    custom.parent.mkdir(parents=True)
+    nested.parent.rename(custom)
+    for path in (demo, create_profile(home, "demo", "other"), create_profile(home, "dev", "test"),
+                 custom / "config.toml", external):
+        assert portable.main(["rebuild", "--config", str(path)]) == 0
+    broken = create_profile(home, "profiles", "broken")
+    broken.write_text("invalid =", encoding="utf-8")
+    uninitialized = create_profile(home, "profiles", "pending")
+    assert portable.main(["bind", "--config", str(first), "--also-config", str(external)]) == 0
+    installed = {"atlas", "shawujing", "other", "test", "field", "external"}
+    opened, startup = [], []
+    if os.name == "nt":
+        (bundle / "EchoMemo.exe").touch()
+        monkeypatch.setattr(launcher.windows_tray, "launch", lambda *args, **kw: startup.append(kw["startup"]))
+        monkeypatch.setattr(launcher.windows_tray, "retire", lambda *args: None)
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda url, *, new: opened.append(url) or True)
+    monkeypatch.setattr(portable, "_show_open_error", lambda error: pytest.fail(str(error)))
+    primary_args = _mcp_args(first, capsys)
+    entry = launcher._Launcher(first)
+    origin = launcher._address(server)
+    headers = {"Origin": origin, "X-EchoMemo-Panel": "1"}
+    environment = {key: os.environ[key] for key in
+                   ("ECHOMEMO_BUNDLE_ROOT", "HOME", "LOCALAPPDATA", "XDG_STATE_HOME") if key in os.environ}
+
+    async def check_chat(arguments, role, text, *, write=False):
+        params = StdioServerParameters(command=sys.executable,
+                                       args=["-I", "-X", "utf8", "-m", "echomemo.portable", *arguments],
+                                       env=environment)
+        async with stdio_client(params) as streams, ClientSession(*streams, read_timeout_seconds=45) as session:
+            await session.initialize()
+            boot = await session.call_tool("memory_boot", {})
+            assert not boot.is_error and boot.content[0].text.startswith("EchoMemo · " + role + "\n")
+            assert text in boot.content[0].text
+            if write:
+                result = await session.call_tool("memory_write", {
+                    "mode": "create", "title": "本库约定", "summary": text, "keywords": ["约定"], "content": text,
+                })
+                assert not result.is_error
+                read = await session.call_tool("memory_read", {"node_id": result.structured_content["id"]})
+                assert not read.is_error and text in read.structured_content["body"]
+
+    with httpx.Client(base_url=origin, headers=headers, trust_env=False, timeout=30) as client:
+        def roles():
+            return {r["profile"]: r for r in client.post("/panel/roles").raise_for_status().json()}
+        try:
+            # Reproduce the old two-role start followed by an argument-free desktop click.
+            assert portable.main(["panel", "start", "--also-config", str(demo)]) == 0
+            running = entry._instance()
+            if os.name == "nt":
+                assert startup == [True] and not running.tray.also
+                assert entry.tray_action("status", running.tray.generation,
+                                         default_binding=portable._startup_binding())["startup"]
+            assert portable.main([]) == 0 and entry._instance() == running
+            assert parse_qs(urlsplit(opened[-1]).fragment)["library"] == [primary_args[-1]]
+            initial = roles()
+            assert set(initial) == installed
+            assert len({r["library"] for r in initial.values()}) == len(installed)
+            assert initial["field"]["memory_path"] == str(custom / "Memory")
+            assert not uninitialized.with_name(".data").exists()
+            selection = {k: initial["shawujing"][k] for k in ("library", "fingerprint")}
+            created = client.post("/panel/roles/create", json=dict(selection, profile="jade", name="青玉"))
+            assert created.raise_for_status().json()["environment"] == "profiles"
+            jade = home / "profiles/jade/config.toml"
+            assert load_config(jade).server == server
+            assert not (home / "demo/jade").exists()
+            # A new folder is not a request to attach it, even after a full restart.
+            assert portable.main(["init", "--home", str(home), "--profile", "later", "--name", "后来者"]) == 0
+            later = home / "profiles/later/config.toml"
+            later_args = _mcp_args(later, capsys)
+            assert set(roles()) == installed | {"jade"}
+            assert entry._instance() == running
+            assert portable.main(["panel", "restart"]) == 0
+            assert portable.main(["boot", "--config", str(jade)]) == 0
+            assert "青玉" in capsys.readouterr().out
+            assert portable.main([]) == 0
+            assert portable.main(["panel", "start", "--also-config", str(demo)]) == 0
+            assert set(roles()) == installed | {"jade"}
+            attached = client.post("/panel/roles/attach", json=dict(selection, path=str(later.parent)))
+            assert attached.raise_for_status().json()["library"] == later_args[-1]
+            anyio.run(check_chat, later_args, "profiles/later", "后来者")
+            assert set(roles()) == installed | {"jade", "later"}
+            assert client.post("/panel/view", json=selection).raise_for_status().json()["doc"]["id"] == "initial_identity"
+            jade_args = _mcp_args(jade, capsys)
+
+            async def chats():
+                async with anyio.create_task_group() as tasks:
+                    async def exercise(args, role, text):
+                        await check_chat(args, role, text, write=True)
+                    tasks.start_soon(exercise, primary_args, "profiles/atlas", "星图")
+                    tasks.start_soon(exercise, jade_args, "profiles/jade", "青玉")
+
+            anyio.run(chats)
+            for path, text, other in ((first, "星图", "青玉"), (jade, "青玉", "星图")):
+                note, = path.parent.joinpath("Memory").rglob("*本库约定.md")
+                body = note.read_text(encoding="utf-8")
+                assert text in body and other not in body
+            assert not list(demo.parent.joinpath("Memory").rglob("*本库约定.md"))
+            assert portable.main([*jade_args[:-1], primary_args[-1]]) == 1
+        finally:
+            entry.run("stop", [], primary_args[-1])
 
 
 def test_default_moves_with_bundle_and_rejects_library_replacement(bundle, tmp_path, monkeypatch, capsys, free_tcp_port):

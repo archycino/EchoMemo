@@ -10,7 +10,7 @@ from echomemo.daemon import create_daemon_app
 from echomemo.errors import WriteError
 from echomemo.installer import create_profile
 from echomemo.modules import load_modules
-from echomemo.recovery import library_lock
+from echomemo.recovery import existing_library_id, library_lock
 from echomemo.share_store import ShareStore
 from echomemo.sharing import Sharing
 from echomemo.writer import Writer
@@ -21,7 +21,8 @@ def panel(config):
     origin = "http://127.0.0.1:9726"
     with TestClient(create_daemon_app(config, load_modules(config)), base_url=origin,
                     headers={"origin": origin, "x-echomemo-panel": "1"}) as client:
-        role, = client.post("/panel/roles").json()
+        identity = existing_library_id(config.memory.memory_dir, config.role_key)
+        role, = [item for item in client.post("/panel/roles").json() if item["library"] == identity]
         target = {key: role[key] for key in ("library", "fingerprint")}
 
         def post(route, status=200, **payload):

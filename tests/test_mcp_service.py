@@ -153,11 +153,14 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 assert "第一人称指来源作者" in initialized.instructions
                 assert "含顺带提及" in initialized.instructions
                 assert "尊重不记要求" in initialized.instructions
+                assert "续接任务" in initialized.instructions and "不把示例" in initialized.instructions
                 assert {"scope", "owner"} <= tools["memory_recall"].input_schema["properties"].keys()
                 assert {"owner"} <= tools["memory_read"].input_schema["properties"].keys()
                 recall_guide = tools["memory_recall"].description
+                assert 'method="vector"' in recall_guide and "启用" not in recall_guide
                 assert all(term in recall_guide for term in ("supplements", "links.via", "latest_update", "updated_by"))
-                assert "supplements" in tools["memory_read"].description.lower()
+                assert all(term in tools["memory_read"].description for term in ("node_id", "owner", "supplements"))
+                assert "expected_hash" in tools["memory_write"].description
                 assert "layer" not in tools["memory_write"].input_schema["properties"]
                 assert {"folder", "pinned"} <= tools["memory_write"].input_schema["properties"].keys()
                 write_schema = tools["memory_write"].input_schema
@@ -247,6 +250,9 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 for arguments, code in async_errors:
                     await call("memory_read", arguments, error=code)
                 await call("memory_recall", {"queries": [], "top_k": True}, error="invalid_arguments")
+                unavailable = await call("memory_recall", {"queries": ["轨迹"], "method": "vector"},
+                                         error="vector_unavailable")
+                assert unavailable["message"] == "本角色未启用向量。"
                 await call("memory_read", {"node_id": child["id"], "owner": " "}, error="invalid_arguments")
                 await call("memory_recall", {"queries": [], "scope": "shared", "offset": 1}, error="invalid_arguments")
                 await call("memory_write", {'summary': "记录摘要", 'keywords': ["记录词"], 'content': "记录正文", "mode": "create", "owner": "alpha"}, error="invalid_arguments")
@@ -569,7 +575,7 @@ def test_cli_and_mcp_isolate_profiles_across_daemon_and_client_restarts(tmp_path
     home = tmp_path / "libraries"
     stable = _profile(home / "profiles" / "field", environment="profiles", name="field",
                       port=stable_port, self_name="Mira", user_label="Navigator", vault=True)
-    development = _profile(home / "dev" / "field", environment="dev", name="field",
+    development = _profile(tmp_path / "independent" / "dev" / "field", environment="dev", name="field",
                            port=dev_port, self_name="Ivo", user_label="Gardener")
     cases = [(stable, "asterism", "Mira", "Navigator", True),
              (development, "heliconia", "Ivo", "Gardener", None)]

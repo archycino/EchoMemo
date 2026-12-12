@@ -263,14 +263,22 @@ def build(output, cache, offline):
         for filename in ("DEPLOY.md", "LICENSE"):
             copy_source(Path(filename), bundle)
         copy_third_party_notices(lock, bundle)
-        sample = Path("examples/shawujing")
-        copy_source(sample / "README.md", bundle)
-        for folder in ("Memory", "Vault"):
-            documents = sorted((ROOT / sample / folder).rglob("*.md"))
-            if not documents:
-                raise ValueError(f"Standard example is missing Markdown files in {sample / folder}")
-            for document in documents:
-                copy_source(document.relative_to(ROOT), bundle)
+        samples = sorted((ROOT / "examples").glob("*/settings.toml"))
+        if ROOT / "examples/shawujing/settings.toml" not in samples:
+            raise ValueError("Missing the standard shawujing example")
+        for settings in samples:
+            sample = settings.parent
+            copy_source(settings.relative_to(ROOT), bundle)
+            if (sample / "README.md").is_file():
+                copy_source((sample / "README.md").relative_to(ROOT), bundle)
+            for folder in ("Memory", "Vault"):
+                if folder == "Vault" and not (sample / folder).exists() and sample.name != "shawujing":
+                    continue
+                documents = sorted((sample / folder).rglob("*.md"))
+                if not documents:
+                    raise ValueError(f"Example is missing Markdown files in {sample / folder}")
+                for document in documents:
+                    copy_source(document.relative_to(ROOT), bundle)
         runtime = bundle / "app" / version
         extract_python(archive, runtime)
         python = runtime / "python.exe"

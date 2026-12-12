@@ -158,7 +158,7 @@ def test_cli_creates_and_selects_independent_roles(tmp_path, capsys):
     assert sample.read_bytes() == original
 
 
-def test_editable_core_guide_and_short_boot_rule(tmp_path, capsys):
+def test_editable_core_guide_keeps_user_text_without_adding_tool_navigation(tmp_path, capsys):
     args = ["--home", str(tmp_path), "--env", "dev", "--profile", "reader"]
     assert main(["init", *args]) == 0
     guide = tmp_path / "dev/reader/Memory/00_Topics/guide.md"
@@ -167,32 +167,41 @@ def test_editable_core_guide_and_short_boot_rule(tmp_path, capsys):
     boot = capsys.readouterr().out
     assert "我怎样回忆和记录" in boot and "查询和提示会外发" not in boot
     assert all(tool not in boot for tool in ("memory_browse", "memory_recall", "memory_read"))
-    hint = "已知 node_id 可直接用 memory_read 读原文，核实是不是同一件事。"
-    assert "已有背景够用就停" not in boot and hint not in boot
+    assert "已有背景够用就停" not in boot
     custom = "我自己的规则提到了 memory_browse，优先核对原始记录。"
     guide.write_text(guide.read_text("utf8") + f"\n{custom}\n", encoding="utf8")
     assert main(["boot", "--offline", *args]) == 0
     assert custom in capsys.readouterr().out
+
+
+def test_host_rules_share_four_prompts_and_switch_without_duplicates(tmp_path):
     rules = tmp_path / "AGENTS.md"
     rules.write_bytes(b"keep me\r\n")
     cmd = ["init", "--rule-file", str(rules)]
     assert main(cmd) == 0
-    full = rules.read_text("utf8")
-    assert full.count(hint) == 1
-    assert full.count("memory_browse") == full.count("memory_recall") == 1
+    full = rules.read_bytes()
     assert main(cmd + ["--boot-only"]) == 0
     short = rules.read_bytes()
-    assert short.count(hint.encode()) == 1
-    assert short.count(b"memory_browse") == short.count(b"memory_recall") == 1
-    for tool in ("memory_boot", "memory_write", "memory_manage"):
-        assert short.count(tool.encode()) == full.count(tool) == 1
-    for rule in (full, short.decode("utf8")):
-        assert "查询和提示会外发" not in rule
-        assert 'method="vector"' in rule and "默认按词查" in rule and "启用向量检索后" in rule
-        assert "原样带上 owner" in rule and "expected_hash" in rule
-        assert "主动查重" in rule and "不用等用户说“记住”" in rule
-        assert "用户说不记就不写" in rule
+    assert full.splitlines()[1].decode() == "## 记忆唤醒与维护（EchoMemo）"
+    assert "涉及过往决定、偏好、约定、纠正或续接任务时先查再答" in full.decode()
+    assert "《我怎样回忆和记录》" in short.decode() and "《我怎样回忆和记录》" not in full.decode()
+    for raw in (full, short):
+        assert raw.count(START) == raw.count(END) == 1
+        rule = raw.decode()
+        assert [line.split("**")[1] for line in rule.splitlines() if line.startswith("- **")] == [
+            "唤醒", "回忆", "记录", "共享",
+        ]
+        for tool in ("memory_boot", "memory_recall", "memory_browse", "memory_read", "memory_write", "memory_manage"):
+            assert rule.count(f"`{tool}`") == 1
+        assert "不预告或播报过程" in rule and "未压缩前不重复调用" in rule and "停止读写并说明" in rule
+        assert '按词查用 `memory_recall`（换大意查本库可用 `method="vector"`）' in rule
+        assert "启用" not in rule and "查询和提示会外发" not in rule
+        assert "无新线索就停" in rule and "证据不足如实说明" in rule
+        assert "回复前主动" in rule and "不必等说“记住”" in rule and "先查重，写后核对回执" in rule
+        assert "用户说不记就不写，不存秘密" in rule and "`dream_digest`" in rule
+        assert "原文的“我”指来源角色" in rule and "读取或跳转须带原 `owner`，引用时注明来源" in rule
     assert main(cmd + ["--boot-only"]) == 0 and rules.read_bytes() == short
+    assert main(cmd) == 0 and rules.read_bytes() == full
     assert main(cmd + ["--uninstall"]) == 0 and rules.read_bytes() == b"keep me\r\n"
 
 
