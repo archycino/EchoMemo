@@ -1,4 +1,4 @@
-"""Compare literal and semantic matching on generated fiction only. See CONTRIBUTING.md."""
+"""Compare literal and semantic matching on generated fiction only."""
 import argparse
 from getpass import getpass
 import json

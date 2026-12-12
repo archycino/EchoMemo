@@ -1,6 +1,6 @@
 # 聊天接入和六个记忆工具
 
-[开发入口](../CONTRIBUTING.md) · [Windows 安装](../DEPLOY.md) · [工作台](WORKBENCH.md)
+[Windows 安装](../DEPLOY.md) · [工作台](WORKBENCH.md)
 
 接入时先[固定角色](#固定角色接入与多角色服务)，再看[提示来源](#助手从哪里得到提示)。工具以 `contracts.py` 和 `mcp_server.py` 输出的参数为准。
 
@@ -21,7 +21,7 @@
 
 - 用 `--config` 或一整组 `--home --env --profile` 选择角色。省略这些参数时，从环境变量 `ECHOMEMO_CONFIG` 读取配置路径。`Memory`、`.data`、默认加载的 `modules.toml`，以及配置中写的相对路径，均以 `config.toml` 所在目录为准。
 - 命令行的相对路径以启动进程的工作目录为准，包括 `--config`、`--home`、`--modules`、`--rule-file`、`--skill-dir`、`share export --output` 和复制命令的两个参数。`ECHOMEMO_CONFIG` 的相对值同样以工作目录为准。
-- 日常可从固定入口打开工作台，参见[日常打开和停止工作台](RELEASE.md#日常打开和停止工作台)。调试可用 `uv run echomemo serve --config $cfg` 在前台运行。默认监听 `127.0.0.1:9726`。并行服务分别设置 `server.port` 或进程环境变量 `ECHOMEMO_PORT`，客户端使用对应端口。
+- 日常可从固定入口打开工作台，打开和停止后台的命令见[命令速查](../DEPLOY.md#命令速查)。调试可用 `uv run echomemo serve --config $cfg` 在前台运行。默认监听 `127.0.0.1:9726`。并行服务分别设置 `server.port` 或进程环境变量 `ECHOMEMO_PORT`，客户端使用对应端口。
 - 正式接入请用下节的 `doctor --mcp-args` 固定库身份，单角色也适用。临时调试可直接注册 stdio 命令。例如，宿主从源码目录启动时，可将参数设为 `mcp --config ../EchoMemoLocal/profiles/atlas/config.toml`。宿主无法固定启动目录时，可在注册前用 PowerShell 的 `(Resolve-Path -LiteralPath $cfg).Path` 生成配置绝对路径。可让宿主调用独立环境中的 Python，参数从 `-m echomemo.cli mcp` 开始。切换角色、修改配置或修改模块后，重启相关连接和进程。
 - 聊天宿主连接已经运行的 EchoMemo。若后台停止，先通过图标或 `panel start` 启动，再重连宿主。若端口上已有其他角色或不兼容服务，请核对配置和端口。源码 CLI 可用显式 `--offline` 在独立试验库调试。隔离用于防止本机误接和误写，同一系统账户仍有文件访问权。
 

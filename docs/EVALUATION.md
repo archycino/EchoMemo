@@ -1,6 +1,6 @@
 # 专项回归与对照
 
-[开发入口](../CONTRIBUTING.md) · [构建与发布](RELEASE.md)
+[项目首页](../README.md) · [记忆工具](MCP.md)
 
 从仓根运行，使用 `uv sync --locked --python 3.12` 准备的虚拟环境。下文 `python` 表示该环境的解释器。评测资料和输出目录放在仓外。先区分工具提供了什么、宿主送到了什么、助手实际做了什么。
 
@@ -42,7 +42,7 @@ uv run python scripts/eval_recall_benchmark.py freeze $case "$case/questions.jso
 uv run python scripts/eval_recall_benchmark.py run $case "$case/freeze.json" "$case/report.json" "$case/host-packet.json"
 ```
 
-真实评测的 `host-packet.json` 含证据正文，所有产物都应留在仓外。虚构评测验证方法，结果不能代表个人记忆的召回质量。提交或打包前见[公开检查清单](RELEASE.md#第一次公开)。
+真实评测的 `host-packet.json` 含证据正文，所有产物都应留在仓外。提交或打包前，确认文件清单里没有真实评测数据。虚构评测验证方法，结果不能代表个人记忆的召回质量。
 
 ## 线索学习实验
 

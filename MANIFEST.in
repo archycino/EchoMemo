@@ -1,4 +1,4 @@
-include AGENTS.md CONTRIBUTING.md DEPLOY.md uv.lock
+include AGENTS.md DEPLOY.md uv.lock
 recursive-include docs *.md
 include third_party/.gitattributes third_party/README.md third_party/*.LICENSE
 recursive-include third_party LICENSE.*.txt

@@ -25,7 +25,7 @@ Windows 10/11 x64 试验包已包含 Python 和应用依赖。电脑需要 Micro
 
 装好后，平时照常聊天即可。双击 EchoMemo 图标可以看记忆，关掉网页后助手仍能使用后台。Windows 试验包在通知区域显示 EchoMemo 托盘图标，单击或右键可查看运行状态和助手连接、设置随登录启动，或退出后台。双击直接打开工作台。工作台顶栏的「使用说明」里可以查到各项操作。
 
-[安装与维护指南（DEPLOY.md）](DEPLOY.md) · [开发与验收说明](CONTRIBUTING.md)
+[安装与维护指南（DEPLOY.md）](DEPLOY.md) · [Windows x64 试验包 v0.5.6](https://github.com/archycino/echomemo/releases/download/v0.5.6/EchoMemo-0.5.6-windows-x64-preview.zip) · [SHA-256 校验文件](https://github.com/archycino/echomemo/releases/download/v0.5.6/EchoMemo-0.5.6-windows-x64-preview.zip.sha256)
 
 ## 作者与许可
 
