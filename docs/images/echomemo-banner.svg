@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 220" fill="none" role="img" aria-label="EchoMemo">
+  <defs>
+    <!-- Deep twilight indigo card background (from E1 spec #0B0D18 palette) -->
+    <linearGradient id="bg-grad" x1="0" y1="0" x2="920" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D1221"/>
+      <stop offset="52%" stop-color="#131B32"/>
+      <stop offset="100%" stop-color="#18223D"/>
+    </linearGradient>
+    <radialGradient id="glow-left" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(152 104) rotate(20) scale(230 150)">
+      <stop offset="0%" stop-color="#7EC8DF" stop-opacity="0.16"/>
+      <stop offset="55%" stop-color="#5B64A6" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0D1221" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow-right" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(814 114) rotate(-25) scale(190 120)">
+      <stop offset="0%" stop-color="#8C96D8" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#0D1221" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="border-grad" x1="0" y1="0" x2="920" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7EC8DF" stop-opacity="0.34"/>
+      <stop offset="50%" stop-color="#8C96D8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#D2DBF2" stop-opacity="0.28"/>
+    </linearGradient>
+
+    <!-- E1 icon gradients (dark theme, per E1 spec) -->
+    <linearGradient id="em-d-r1" x1="210" y1="56" x2="46" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4F7FF" stop-opacity="1"/>
+      <stop offset="52%" stop-color="#D2DBF2" stop-opacity="0.86"/>
+      <stop offset="100%" stop-color="#8C96D8" stop-opacity="0.46"/>
+    </linearGradient>
+    <linearGradient id="em-d-r2" x1="206" y1="62" x2="66" y2="186" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7EC8DF" stop-opacity="0.98"/>
+      <stop offset="55%" stop-color="#8C96D8" stop-opacity="0.76"/>
+      <stop offset="100%" stop-color="#444D8F" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="em-d-r3" x1="202" y1="68" x2="96" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F4F7FF" stop-opacity="0.82"/>
+      <stop offset="55%" stop-color="#8C96D8" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#444D8F" stop-opacity="0.20"/>
+    </linearGradient>
+
+    <!-- Unified wordmark gradient -->
+    <linearGradient id="em-d-ink" x1="192" y1="48" x2="812" y2="132" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F9FF"/>
+      <stop offset="55%" stop-color="#E3EAF9"/>
+      <stop offset="100%" stop-color="#C4CEF0"/>
+    </linearGradient>
+    <clipPath id="card-clip">
+      <rect x="2" y="2" width="916" height="216" rx="22"/>
+    </clipPath>
+  </defs>
+
+  <!-- Card backdrop with subtle acoustic ripple accents -->
+  <g clip-path="url(#card-clip)">
+    <rect x="2" y="2" width="916" height="216" rx="22" fill="url(#bg-grad)"/>
+    <rect x="2" y="2" width="916" height="216" rx="22" fill="url(#glow-left)"/>
+    <rect x="2" y="2" width="916" height="216" rx="22" fill="url(#glow-right)"/>
+    <circle cx="132" cy="110" r="142" stroke="#8C96D8" stroke-opacity="0.07" stroke-width="1.2"/>
+    <circle cx="152" cy="96" r="196" stroke="#7EC8DF" stroke-opacity="0.06" stroke-width="1.2"/>
+    <circle cx="814" cy="126" r="138" stroke="#8C96D8" stroke-opacity="0.06" stroke-width="1.2"/>
+  </g>
+  <rect x="2.75" y="2.75" width="914.5" height="214.5" rx="21.25" stroke="url(#border-grad)" stroke-width="1.5"/>
+
+  <!-- Centered Logo + Wordmark group -->
+  <g transform="translate(32 24)">
+    <!-- Left E1 Eccentric Interference Mark -->
+    <g transform="translate(18 6) scale(0.63)">
+      <circle cx="152.08" cy="111.14" r="47" stroke="url(#em-d-r3)" stroke-width="5.6"/>
+      <circle cx="140.04" cy="119.57" r="65.5" stroke="url(#em-d-r2)" stroke-width="8.4"/>
+      <circle cx="128" cy="128" r="84" stroke="url(#em-d-r1)" stroke-width="11.2"/>
+    </g>
+
+    <!-- Unified Geometric Wordmark: EchoMemo -->
+    <g stroke="url(#em-d-ink)" stroke-width="10.8" stroke-linecap="round" stroke-linejoin="round">
+      <!-- E -->
+      <path d="M 244 52 L 196 52 L 196 126 L 245 126"/>
+      <path d="M 196 89 L 238 89"/>
+
+      <!-- c -->
+      <path d="M 307 85.5 A 24.8 24.8 0 1 0 307 118.5"/>
+
+      <!-- h -->
+      <path d="M 332 51 L 332 126"/>
+      <path d="M 332 98 C 332 82.5, 342.5 77, 355.5 77 C 368.5 77, 377 85.5, 377 98 L 377 126"/>
+
+      <!-- o -->
+      <circle cx="427" cy="102" r="24.5"/>
+
+      <!-- M -->
+      <path d="M 484 126 L 484 52 L 520.5 106 L 557 52 L 557 126"/>
+
+      <!-- e -->
+      <path d="M 583 100.5 L 630 100.5 C 630 85, 620 77, 606 77 C 591 77, 581 88, 581 102 C 581 116.5, 591.5 126.8, 607 126.8 C 615.5 126.8, 622.5 123.8, 627.5 118.5"/>
+
+      <!-- m -->
+      <path d="M 655 78 L 655 126"/>
+      <path d="M 655 97.5 C 655 83, 664.5 77, 675.5 77 C 686.5 77, 694 84.5, 694 97.5 L 694 126"/>
+      <path d="M 694 97.5 C 694 83, 703.5 77, 714.5 77 C 725.5 77, 733 84.5, 733 97.5 L 733 126"/>
+
+      <!-- o -->
+      <circle cx="783" cy="102" r="24.5"/>
+    </g>
+  </g>
+</svg>
