@@ -69,6 +69,26 @@ def _rebuild(args: argparse.Namespace) -> int:
     return 0
 
 
+def _recover(args: argparse.Namespace) -> int:
+    from .indexer import Indexer
+    from .recovery import RecoveryPending, RecoveryStore, existing_library_id
+
+    config, modules = _settings(args)
+    existing_library_id(config.memory.memory_dir, config.role_key)
+    index = Indexer(config, modules, existing=True)
+
+    def publish(db, paths):
+        index.reconcile(paths, force_hash=True, connection=db)
+
+    store = RecoveryStore(index.database, index.root, role=config.role_key, publish=publish)
+    try:
+        result = store.maintenance(args.abort)
+    except RecoveryPending as error:
+        raise WriteError("recovery_pending", str(error)) from error
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def _init(args: argparse.Namespace) -> int:
     from .installer import InstallError, create_profile, install_rule
 
@@ -214,6 +234,10 @@ def _add_commands(parser: argparse.ArgumentParser, *, portable: bool = False):
     rebuild.add_argument("--from-markdown", action="store_true",
                          help="offline: build a new database solely from Memory, backing up prior local state")
     rebuild.set_defaults(handler=_rebuild)
+    recover = commands.add_parser("recover", help="inspect interrupted writes without retrying them")
+    _config_arguments(recover)
+    recover.add_argument("--abort", metavar="TX_ID", help="stop the remaining writes and keep files already saved")
+    recover.set_defaults(handler=_recover)
     init = commands.add_parser("init", help="create a role (default: profiles) or install client rules")
     init.set_defaults(handler=_init)
     _role_arguments(init)

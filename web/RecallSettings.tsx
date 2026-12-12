@@ -13,6 +13,7 @@ import "./recallSettings.css";
 type State = {
   enabled: boolean;
   ready: boolean;
+  cleanup_pending: boolean;
   revision: string;
   error: string;
   url: string;
@@ -22,12 +23,22 @@ type State = {
   indexed: number;
   total: number;
 };
+type Action = "test" | "enable" | "disable" | "rebuild" | "refresh" | "cleanup";
 type SettingsProps = {
   role: Role;
   busy: boolean;
   lock: (v: boolean) => void;
   mark: (v: boolean) => void;
 };
+
+function vectorLabel(state: State, pending?: Action) {
+  if (pending === "enable") return "正在启用…";
+  if (pending === "disable") return "正在关闭…";
+  if (!state.enabled) return state.revision ? "已关闭" : "未启用";
+  if (pending === "rebuild") return "已启用 · 正在重建";
+  if (state.error) return "已启用 · 索引需检查";
+  return state.ready ? "已启用" : "已启用 · 索引待更新";
+}
 
 export function RecallSettings(props: SettingsProps) {
   return (
@@ -75,7 +86,7 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
   const [key, secret] = useState(""),
     [authorized, allow] = useState(false);
   const [error, fail] = useState("");
-  const [building, setBuilding] = useState(false);
+  const [pending, setPending] = useState<Action>();
   const [confirm, ask] = useState(false);
   const [revision, retry] = useState(0);
   const notify = usePanelToast();
@@ -92,6 +103,7 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
   }, [changed, mark]);
   function load(v: State) {
     set(v);
+    if (state && state.revision === v.revision) return;
     address(v.url);
     choose(v.model);
     instruct(v.prefix);
@@ -109,19 +121,16 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
       });
     return () => controller.abort();
   }, [role.library, revision]);
-  async function act(
-    action: "test" | "enable" | "disable" | "rebuild" | "refresh",
-  ) {
+  async function act(action: Action) {
     if (!state || busy) return;
     lock(true);
     fail("");
-    setBuilding(action === "enable" || action === "rebuild");
+    setPending(action);
+    const base = binding(role);
     try {
-      const base = binding(role);
       if (action === "refresh") {
         const next = await api<State>("recall-settings", base);
-        if (next.revision === state.revision) set(next);
-        else load(next);
+        load(next);
         notify(
           next.revision === state.revision
             ? "已刷新索引状态。"
@@ -152,20 +161,44 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
       const next = await api<State>("recall-settings/save", edit);
       load(next);
       ask(false);
-      notify(
-        !next.enabled
-          ? "已关闭并清除本机密钥和向量缓存。"
-          : next.error
-            ? "已保存授权，请检查下方状态。"
-            : next.ready
-              ? "本角色已可使用向量查找。"
-              : "已建立索引，近期变化尚未同步。",
-      );
+      if (action === "cleanup") {
+        if (next.cleanup_pending) notify("旧缓存仍无法清理。", "error");
+        else notify("旧缓存已清理。");
+      } else if (!next.enabled) {
+        notify(
+          next.cleanup_pending
+            ? "向量已关闭，密钥已清除，旧缓存待清理。"
+            : "向量已关闭，本机密钥和缓存已清除。",
+        );
+      } else if (next.error || !next.ready) {
+        notify("向量已启用，后台仍可发送记忆更新。请查看索引状态。");
+      } else {
+        notify("向量已启用，索引已就绪。");
+      }
     } catch (e) {
+      if (action === "enable" || action === "disable") {
+        // A lost response can follow a committed grant. Never replay the save.
+        try {
+          const actual = await api<State>("recall-settings", base);
+          load(actual);
+          if (actual.revision !== state.revision) {
+            ask(false);
+            notify(`已重新核对设置，向量${vectorLabel(actual)}。`);
+            return;
+          }
+        } catch {
+          ask(false);
+          set(undefined);
+          fail(
+            "暂时无法确认向量是否已启用，后台可能仍会发送记忆。请重试读取设置。",
+          );
+          return;
+        }
+      }
       if (action === "disable") fail((e as Error).message);
       else notify((e as Error).message, "error");
     } finally {
-      setBuilding(false);
+      setPending(undefined);
       lock(false);
     }
   }
@@ -192,13 +225,6 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
         )}
       </PanelState>
     );
-  const label = !state.enabled
-    ? "未启用"
-    : state.error
-      ? "已配置 · 待检查"
-      : state.ready
-        ? "已启用"
-        : "已配置 · 待更新";
   return (
     <>
       <div className="vectorSection">
@@ -219,7 +245,7 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
                 : undefined
             }
           >
-            {label}
+            {vectorLabel(state, pending)}
           </span>
         </div>
         {state.enabled && (
@@ -235,9 +261,21 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
             </dd>
           </dl>
         )}
-        {state.error && (
-          <PanelState title="索引需要检查" error>
+        {state.enabled && state.error && (
+          <PanelState title="向量授权仍生效，后台仍可发送记忆更新" error>
             {state.error}
+          </PanelState>
+        )}
+        {state.cleanup_pending && (
+          <PanelState title="旧向量缓存待清理" error>
+            旧缓存不会再使用。请解除文件占用后重试。
+            <button
+              className="panelButton"
+              disabled={busy}
+              onClick={() => act("cleanup")}
+            >
+              重试清理
+            </button>
           </PanelState>
         )}
         {state.enabled && (
@@ -269,7 +307,7 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
             </button>
           </div>
         )}
-        <details className="vectorConfig panelDisclosure">
+        <details key={state.revision} className="vectorConfig panelDisclosure">
           <summary>配置向量接口</summary>
           <div className="panelDisclosureBody">
             <p>
@@ -356,9 +394,10 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
             </div>
           </div>
         </details>
-        {building && (
+        {(pending === "enable" || pending === "rebuild") && (
           <p className="panelNotice" role="status">
-            正在检查接口并建立索引，大库可能需要几分钟。
+            {pending === "enable" && "接口验证通过并保存授权后即开始发送记忆。"}
+            建立索引可能需要几分钟。
           </p>
         )}
       </div>

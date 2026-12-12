@@ -68,6 +68,7 @@ EchoMemo 由 [ArchyCino](https://github.com/archycino/echomemo) 以 [MIT 许可]
 | 生成 MCP 参数 | `doctor --config <cfg> --mcp-args` | 输出固定角色的 JSON 字符串数组（含配置绝对路径与 `--library-id`），角色须已初始化 |
 | 绑定默认角色 | `bind --config <cfg> [--library-id <库ID>] [--also-config <旧库配置>]` | 首次绑定自动装好随包角色并建立清单。仅当用户指定了数据根外的旧库时，追加 `--also-config`，可重复。更换默认角色须传目标库 ID |
 | 初始化 / 重建索引 | `rebuild --config <cfg>` | 用于全量重建索引或初始化旧版留下的全新空库。`--from-markdown` 会更换库标识并另存原运行数据，见下文恢复说明 |
+| 检查中断的写入 | `recover --config <cfg>` | 只查看，不续写。确需停止某一笔时加 `--abort <tx_id>`，已写好的文件保留 |
 | 管理后台与工作台 | `panel <open\|start\|status\|stop\|restart\|logs>` | 默认管理整个工作台。新增个人角色无需传 `--also-config`。管理独立部署须核对 `--config <cfg> --library-id <库ID>` |
 | 登录自启 | `startup <status\|on\|off>` | 管理当前用户 Startup 目录中默认后台的静默启动入口，返回 JSON 状态 |
 | 导出共享清单 | `share --home <数据根> export --output <新文件路径>` | 导出跨角色共享授权清单留档。另支持 `list` 与 `reset --expected <version> --yes` |
@@ -149,6 +150,9 @@ EchoMemo 由 [ArchyCino](https://github.com/archycino/echomemo) 以 [MIT 许可]
 
 ### 备份与恢复
 
+- **保存时遇到冲突**。关闭占用文件的程序，重读原文再决定是否补写。批量修改可能已经写好一部分，先看变更历史。如果两个版本都需要保留，提示中的 `backups` 会列出 `Memory` 下另存的 `.bak` 文件。原位置为空时，核对内容后可将备份复制回原文件名。原位置已有新版本时，先对照两份内容再合并。
+- **提示写入等待恢复**。先检查磁盘空间、目录权限和文件占用。问题解除后，下一次正常访问会自动核对并续写。若想先查看现场，停下后台和其他写入端，运行 `Invoke-EchoMemo recover --config $cfg`。按事务号核对 `applied`（已写好）、`pending`（尚未写）、`conflicts`（需要核对）和 `backups`。若决定放弃剩余操作，运行 `Invoke-EchoMemo recover --config $cfg --abort <tx_id>`，将占位符换成查到的事务号。该笔按冲突结案，保留已写入的内容、变更历史和库标识。再启动后台核对原文。
+
 - **完整备份**（保存在程序版本目录之外）：
   1. 结束聊天写入与外部编辑，执行 `panel stop` 并用 `panel status` 确认后台已完全停止。
   2. 复制数据根的 `.echomemo-roles.json` 和所有要保留的角色目录，包含另行接入的外部旧库（含隐藏项、`config.toml`、`Memory`、`.data`）、独立外部笔记目录、程序目录的 `deployment`，以及各客户端配置与规则文件。
@@ -162,7 +166,9 @@ EchoMemo 由 [ArchyCino](https://github.com/archycino/echomemo) 以 [MIT 许可]
 
 ## 升级与回退
 
-本版 0.5.7 与 0.5.6 均使用数据库格式 8、后台接口 v10。客户端与后台一起更新。数据库格式不兼容时另建角色导入 Markdown，保留原库和原程序。
+0.5.8、0.5.7 和 0.5.6 均使用数据库格式 8、后台接口 v10。客户端与后台一起更新。数据库格式不兼容时另建角色导入 Markdown，保留原库和原程序。
+
+**从 0.5.7 升级。** 保留现有角色绑定、库标识和聊天规则，无需重建记忆库。新版会自动核对上次中断的写入。若仍提示等待恢复，先按[备份与恢复](#备份与恢复)核对已写入的内容。启用过向量检索的用户可在工作台分别核对授权状态与索引进度。
 
 **从 0.5.6 升级。** 第 4 步如需补装沙悟净，选择新安装目录，用原个人角色的配置路径和库 ID 首次绑定。已有示例目录会保留。原地升级保留默认绑定，重复绑定不会补装示例。桌面快捷方式改用无参数入口，聊天软件继续使用各自固定的角色。第 5 步请在每个已接入的作用范围重跑 `init --rule-file`，再重载聊天软件，让新版四条规则生效。
 

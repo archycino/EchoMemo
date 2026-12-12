@@ -55,9 +55,13 @@ def read_snapshot(connection: sqlite3.Connection, modules: ModuleRegistry, node_
             (node_id,),
         )
     ]
-    warning_rows = connection.execute(
-        "SELECT code, detail FROM index_issues WHERE rel_path=? ORDER BY code, detail", (value["rel_path"],)
-    ).fetchall()
+    # Duplicate issues belong to the other paths, never to the displayed file.
+    warning_rows = connection.execute("""
+        SELECT code, detail FROM index_issues WHERE rel_path=?
+        UNION ALL
+        SELECT code, rel_path FROM index_issues WHERE code='duplicate_id' AND detail=?
+        ORDER BY code, detail
+    """, (value["rel_path"], node_id)).fetchall()
     value["warnings"] = list(dict.fromkeys(code for code, _ in warning_rows))
     value["warning_details"] = [{"code": code, "detail": detail} for code, detail in warning_rows]
     links = direct_links(edges, {node_id}).get(node_id, {})

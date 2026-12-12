@@ -54,7 +54,7 @@ class SharingImpact:
         try:
             if current_db is None:
                 with indexer.snapshot() as db:
-                    paths = set(changed_memory_paths(indexer.root, db, check_links=False))
+                    paths = set(changed_memory_paths(indexer.root, db))
                     paths.update(p for p, in db.execute(
                         "SELECT rel_path FROM nodes WHERE node_id IN (SELECT value FROM json_each(?))",
                         (json.dumps(sorted(self.targets.union(changing))),),

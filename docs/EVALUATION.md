@@ -12,6 +12,8 @@
 
 ## 文本搬移和读写
 
+写入中断专项运行 `python -m pytest tests/test_interrupted_writes.py tests/test_writer_recovery.py tests/test_history.py tests/test_trash.py`。先核对普通追加和重开，再让编辑器在移开原文前、原位置空出后分别保存。既查磁盘上的每个版本，也查最后的索引、历史、事务号和重试收据。测试批量中断时，分别验证自动续写和手动停止，确认前一篇不会被重复修改，后一篇不会在停止后补写。
+
 文本可携带性是独立验收项。运行 `python -m pytest tests/test_import_text.py tests/test_rebuild_text.py tests/test_text_window.py`。断开源目录，仅凭 Markdown 在新位置还原原文字节、编号、挂载顺序和有向边，再查读。检查缺失、损坏和未知数据库以及切换失败。入口在 `import_text.py`、`rebuild_text.py` 和 `text_window.py`，解析和索引仍走主流程。
 
 日常测试沿用沙悟净，候选包在独立的沙悟净副本上验收。解压源码包后，用已安装候选 wheel 的 Python 运行 `python -m pytest tests/test_import_text.py -k shawujing`，核对 64 篇、主题挂载、行囊更新链和外部参考。
@@ -77,3 +79,11 @@ python -m pytest tests/test_semantic_trial.py tests/test_shared_query.py
 角色监听启动和本地索引修订变化时，`vector_settings.Updates` 在后台合并更新。各进程通过同一个更新锁串行建库，查询不取该锁。首次建库、手动重建、后台补齐都允许期间继续编辑，保留完成的快照。后台可等待较长的建库，停止监听时退出排队。固定语料试验的整轮一致性检查留在 Trial。已发布索引按文件版本复用。通常只比对本地修订号，落后时才按 SQLite 中的路径和内容哈希排除过期向量，并返回 `vector_notice`。验收应在阻塞文档编码期间实际查另一个问题，另验撤权、失败、停机改文和手动重建。
 
 正式入口见 `service.py`、`vector_settings.py` 和 `vectors.py`。试验脚本复用向量索引。其 Trial 适配器保留早期失败后改查字面的行为，固定动作和副本内分页只用于历史对照。正式入口在向量失败时返回错误，不自动改查。产品配置与失败处理见 `tests/test_vector_settings.py`，工作台见 `web/RecallSettings.tsx` 和 `web/RecallLab.tsx`。
+
+核对向量授权时，用临时角色和模拟接口分别检查保存前失败、保存后索引超时、换模型和关闭时旧缓存被占用。对照磁盘上的授权、工作台状态及模拟接口实际收到的批次。用 `tests/test_atomic.py` 检查刷新到磁盘失败时保留旧文件，用 `web/vector-settings.spec.mjs` 检查丢失回执后只重读配置。
+
+## 发布文件核对
+
+Windows ZIP 与源码包共用 [MANIFEST.in](../MANIFEST.in) 中的沙悟净清单。增删公开文件时同步维护清单，每行一个文件，日记日期后的空格用 `?` 表示。折岸评测材料另列，只进源码包。引擎收录 `src/echomemo/` 顶层 Python 模块。工作台资源范围在 [pyproject.toml](../pyproject.toml) 中，新增资源类型或调整构建文件名时一并核对。
+
+先在 `web/` 运行 `npm run build`。用 `tests/test_windows_bundle.py` 检查误放的角色、记忆、缓存、日志和数据库文件，保留 Python 的 `LICENSE.sqlite.txt`。从同一工作树构建到仓外新目录，核对源码包、wheel 和 Windows ZIP 的清单与原件。Windows 脚本在生成校验文件前复查 ZIP 条目。文件名检查无法判断公开文件的正文是否适合分享，发布前仍需审阅实际改动。

@@ -176,7 +176,7 @@ def _refresh(index: Indexer) -> None:
         # When a duplicate disappears the discarded copy has no nodes row.
         duplicates = db.execute("SELECT 1 FROM index_issues WHERE code='duplicate_id' LIMIT 1").fetchone()
         current = index.parser_is_current(db) and not duplicates
-        changed = list(changed_memory_paths(index.root, db, check_links=False)) if current else None
+        changed = list(changed_memory_paths(index.root, db)) if current else None
     if changed or not current:
         index.reconcile(changed)
 

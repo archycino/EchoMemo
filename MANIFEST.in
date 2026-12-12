@@ -1,16 +1,93 @@
 include AGENTS.md DEPLOY.md uv.lock
-recursive-include docs *.md
+include docs/*.md
 include third_party/.gitattributes third_party/README.md third_party/*.LICENSE
 recursive-include third_party LICENSE.*.txt
 include scripts/build_windows_entry.ps1 scripts/windows_entry/EchoMemo.ico
 recursive-include scripts/windows_entry *.manifest
 recursive-include tests/windows *.cs
 recursive-include scripts/windows_entry *.cs
-include examples/fold/.gitattributes
-recursive-include examples/fold *.md *.json
-include examples/*/README.md examples/*/settings.toml
-recursive-include examples/*/Memory *.md
-recursive-include examples/*/Vault *.md
-recursive-include scripts *.py
-recursive-include tests *.py
-include web/*.tsx web/*.ts web/*.css web/*.html web/*.json web/*.mjs web/public/*.svg
+include scripts/*.py tests/*.py
+include web/*.tsx web/*.ts web/*.css web/index.html web/package.json web/package-lock.json web/tsconfig.json web/*.mjs web/public/*.svg
+
+# Fixed benchmark inputs (source distribution only).
+include examples/fold/.gitattributes examples/fold/README.md examples/fold/freeze.json
+include examples/fold/reading-cues.json examples/fold/releases.json examples/fold/role-releases.json
+include examples/fold/主动回忆.md examples/fold/判题.md examples/fold/字段实测.md examples/fold/排名.md
+include examples/fold/统一题库.md examples/fold/角色判题.md examples/fold/试题.md
+include examples/fold/Memory/00_Topics/T[0-9][0-9].md
+include examples/fold/Memory/02_Notes/[PRSX][0-9][0-9].md
+include examples/fold/Memory/03_Journal/[JL][0-9][0-9].md
+include examples/fold/Reference/场馆/平面图.md
+include examples/fold/role/00_Topics/T[0-9][0-9].md examples/fold/role/02_Notes/I[0-9][0-9].md
+
+# Public demo shared with build_windows_bundle.py. One file per line.
+# MANIFEST.in splits on whitespace, so ? stands for the space after a journal date.
+include examples/shawujing/Memory/00_Topics/二师兄猪八戒画像.md
+include examples/shawujing/Memory/00_Topics/取经总进程与当前注意.md
+include examples/shawujing/Memory/00_Topics/大师兄孙悟空画像.md
+include examples/shawujing/Memory/00_Topics/师父唐三藏画像.md
+include examples/shawujing/Memory/00_Topics/我是沙悟净.md
+include examples/shawujing/Memory/00_Topics/我的性情与言行分寸.md
+include examples/shawujing/Memory/00_Topics/我的西行准则与记事规矩.md
+include examples/shawujing/Memory/00_Topics/旧录·出流沙河初期试炼.md
+include examples/shawujing/Memory/00_Topics/旧录·初出流沙河挑担筹备.md
+include examples/shawujing/Memory/00_Topics/水性战法与涉险经验.md
+include examples/shawujing/Memory/00_Topics/沿途邦国与人情往来.md
+include examples/shawujing/Memory/00_Topics/火焰山过境专项.md
+include examples/shawujing/Memory/00_Topics/白龙马伤愈调理专项.md
+include examples/shawujing/Memory/00_Topics/行囊与庶务总管.md
+include examples/shawujing/Memory/00_Topics/西行十万八千里大事记.md
+include examples/shawujing/Memory/00_Topics/西行降妖与危机复盘.md
+include examples/shawujing/Memory/01_Profiles/二师兄减食节粮方案（暂缓）.md
+include examples/shawujing/Memory/01_Profiles/二师兄的食量、偷懒暗号与哄劝法门.md
+include examples/shawujing/Memory/01_Profiles/从卷帘大将到挑担行者的心境转折.md
+include examples/shawujing/Memory/01_Profiles/大师兄的急性、自尊与最忌讳的事.md
+include examples/shawujing/Memory/01_Profiles/师父的每日功课、素斋忌口与慈悲软肋.md
+include examples/shawujing/Memory/01_Profiles/我平时的说话分寸与汇报习惯.md
+include examples/shawujing/Memory/01_Profiles/我的性情短板与自省清单.md
+include examples/shawujing/Memory/01_Profiles/护师底线与应急口令.md
+include examples/shawujing/Memory/01_Profiles/白龙马脾性与照料要点.md
+include examples/shawujing/Memory/01_Profiles/观音菩萨点化之恩与受戒本愿.md
+include examples/shawujing/Memory/02_Notes/借宿化斋与地方官府打交道的分寸.md
+include examples/shawujing/Memory/02_Notes/大河涉险与辨识暗流冰层心得.md
+include examples/shawujing/Memory/02_Notes/宿营值夜与借宿安防新规.md
+include examples/shawujing/Memory/02_Notes/宿营值夜与拴马旧规.md
+include examples/shawujing/Memory/02_Notes/留守护师时绝不离马三步的铁律.md
+include examples/shawujing/Memory/02_Notes/行路记账与复盘整理心法.md
+include examples/shawujing/Memory/02_Notes/西牛贺洲山川气候与驿道经验.md
+include examples/shawujing/Memory/02_Notes/识破妖邪幻化凡人求救的四条土办法.md
+include examples/shawujing/Memory/02_Notes/调解大师兄与二师兄争执的三步法.md
+include examples/shawujing/Memory/02_Notes/酷暑火地行军防暑与避风心得.md
+include examples/shawujing/Memory/02_Notes/降妖宝杖在急流暗礁中的使法与护担技巧.md
+include examples/shawujing/Memory/03_Journal/2025-03/2025-03-15?蟠桃会失手与贬落流沙河旧事.md
+include examples/shawujing/Memory/03_Journal/2025-05/2025-05-06?流沙河皈依与九骷髅渡法船.md
+include examples/shawujing/Memory/03_Journal/2025-06/2025-06-18?四圣试禅心与婉拒招赘.md
+include examples/shawujing/Memory/03_Journal/2025-07/2025-07-26?五庄观人参果风波旧录.md
+include examples/shawujing/Memory/03_Journal/2025-08/2025-08-22?三打白骨精与大师兄被逐.md
+include examples/shawujing/Memory/03_Journal/2025-10/2025-10-12?碗子山失陷与宝象国变虎救师.md
+include examples/shawujing/Memory/03_Journal/2025-12/2025-12-19?平顶山莲花洞与金银角法宝.md
+include examples/shawujing/Memory/03_Journal/2026-02/2026-02-24?枯松涧火云洞与三昧真火.md
+include examples/shawujing/Memory/03_Journal/2026-04/2026-04-16?车迟国三场斗法与救护众僧.md
+include examples/shawujing/Memory/03_Journal/2026-06/2026-06-14?通天河涉冰遇险与老鼋托问寿数之约.md
+include examples/shawujing/Memory/03_Journal/2026-07/2026-07-21?西梁女国子母河水与辞亲西行.md
+include examples/shawujing/Memory/03_Journal/2026-08/2026-08-30?花果山辨真假与六耳猕猴之乱.md
+include examples/shawujing/Memory/03_Journal/2026-10/2026-10-25?火焰山三调芭蕉扇.md
+include examples/shawujing/Memory/03_Journal/2026-11/2026-11-22?抵祭赛国见金光寺僧人含冤戴枷.md
+include examples/shawujing/Memory/03_Journal/2026-12/2026-12-03?碧波潭夺回佛宝与祭赛国倒换文牒.md
+include examples/shawujing/Memory/03_Journal/2026-12/2026-12-07?城西破庙围炉夜话与八戒梦呓.md
+include examples/shawujing/Memory/03_Journal/2026-12/2026-12-10?前探荆棘岭八百里荆棘与行前整备.md
+include examples/shawujing/Memory/03_Journal/2026-12/2026-12-18?荆棘岭穿越与年底行程安排.md
+include examples/shawujing/Memory/04_Luggage/冬行干粮与驱寒药茶新定额.md
+include examples/shawujing/Memory/04_Luggage/初出流沙河行囊分装法（第一版）.md
+include examples/shawujing/Memory/04_Luggage/师徒兵器、法宝与紫金钵盂清册.md
+include examples/shawujing/Memory/04_Luggage/平顶山后行囊改制方案（第二版）.md
+include examples/shawujing/Memory/04_Luggage/更换枣木扁担与铁钩防滑缠麻（暂缓）.md
+include examples/shawujing/Memory/04_Luggage/现行行囊总目与两头配重表（第三版）.md
+include examples/shawujing/Memory/04_Luggage/行路干粮、茶盐与药囊常备定额（旧）.md
+include examples/shawujing/Memory/04_Luggage/通关文牒保管与倒换宝印总录.md
+include examples/shawujing/Memory/04_Luggage/锦襕袈裟与九环锡杖养护备忘.md
+include examples/shawujing/README.md
+include examples/shawujing/Vault/文书/通关文牒抄件与沿途宝印.md
+include examples/shawujing/Vault/舆图/西行山川路程与风物志.md
+include examples/shawujing/Vault/账册/行囊器物明细底账.md
+include examples/shawujing/settings.toml

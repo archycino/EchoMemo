@@ -6,14 +6,20 @@ from hashlib import sha256
 import json
 import logging
 import os
+import re
+import sqlite3
 from threading import Event, Thread
 from uuid import uuid4
 
 import httpx
 
+from .errors import IndexErrorState, WriteError
 from .recall_state import directory, settings
-from .recovery import LibraryStateError, file_lock, library_lock
+from .recovery import LibraryStateError, RecoveryPending, file_lock, library_lock
 from .vectors import Endpoint, Unavailable, VectorIndex, encode, save_json
+
+
+_INDEX_ERRORS = (Unavailable, OSError, ValueError, sqlite3.Error, IndexErrorState, RecoveryPending, WriteError)
 
 
 def protect(value, *, decrypt=False):
@@ -64,6 +70,15 @@ def cache(folder, state):
     return folder / (state["revision"] + ".json")
 
 
+def old_caches(folder, state):
+    # Only revision-named files in this library's vector directory belong to us.
+    if not state["revision"]:
+        return []
+    active = cache(folder, state) if state["enabled"] else None
+    return [path for path in folder.iterdir()
+            if path != active and re.fullmatch(r"[0-9a-f]{32}\.json", path.name)]
+
+
 def endpoint(state):
     try:
         return Endpoint(state["url"], state["model"], protect(state["secret"], decrypt=True))
@@ -88,20 +103,26 @@ def status(service):
     state = settings(folder)
     result = {k: state[k] for k in ("enabled", "revision", "url", "model", "prefix", "error")}
     result.update(indexed=0, total=0, ready=False, has_key=bool(state["secret"]))
+    try:
+        result["cleanup_pending"] = bool(old_caches(folder, state))
+    except OSError:
+        result["cleanup_pending"] = True
     if state["enabled"]:
         try:
             index = index_for(service, folder, state)
             with service.writer.read_snapshot() as db:
                 source, docs = index.source(db)
             result["total"] = len(docs)
+            if not index.cache.exists():
+                return result
             old, vectors = index.load()
             if old["identity"] == source["identity"]:
                 result["indexed"] = sum(k in vectors and old["hashes"].get(k) == v
                                         for k, v in source["hashes"].items())
             result["ready"] = old == source and vectors.keys() == docs.keys()
-        except Unavailable as error:
+        except _INDEX_ERRORS as error:
             if not result["error"]:
-                result["error"] = str(error)
+                result["error"] = str(error) if isinstance(error, Unavailable) else "暂时无法读取索引状态，请稍后刷新。"
     return result
 
 
@@ -138,23 +159,40 @@ def configure(service, edit):
         state = dict(old, enabled=False, revision=uuid4().hex, secret="", error="")
     else:
         state = old
-        if not state["enabled"]:
+        if edit.action == "rebuild" and not state["enabled"]:
             raise Unavailable("请先启用向量。")
-    if state is not old:
+    if state is not old or edit.action == "cleanup":
         with library_lock(service.writer.root, existing=True):
             if directory(service.config) != folder:
                 raise Unavailable("角色已变化，请刷新。")
             current(folder, edit.revision)
-            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-            save_json(folder / "settings.json", state)
-            cache(folder, old).unlink(missing_ok=True)
-    if state["enabled"]:
-        service.writer.reconcile()
+            if state is not old:
+                folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+                save_json(folder / "settings.json", state)
+            # The grant is effective now. A busy old cache must not block a
+            # new model or turn a completed revocation into a failed save.
+            try:
+                for path in old_caches(folder, state):
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass  # status reports any remaining files for a later retry.
+    issue = ""
+    if state["enabled"] and edit.action != "cleanup":
         try:
+            service.writer.reconcile()
             maintain(service, folder, state, rebuild=edit.action == "rebuild")
         except TimeoutError:
-            raise Unavailable("等待向量索引更新超时。") from None
-    return status(service)
+            issue = "等待向量索引更新超时，请稍后刷新状态。"
+        except _INDEX_ERRORS:
+            issue = "本轮索引更新未完成，请刷新状态或重建索引。"
+    # The user can switch models or revoke from another window during a build.
+    try:
+        result = status(service)
+    except _INDEX_ERRORS:
+        raise WriteError("settings_unknown", "无法确认当前向量授权，请重新读取设置。") from None
+    if issue and result["revision"] == state["revision"]:
+        result["error"] = issue
+    return result
 
 
 def maintain(service, folder, state, *, rebuild=False, stopped=None):

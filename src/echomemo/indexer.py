@@ -4,6 +4,7 @@ from collections.abc import Collection, Iterable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, UTC
+import errno
 from hashlib import sha256
 import json
 import os
@@ -140,6 +141,14 @@ CREATE INDEX IF NOT EXISTS idx_usage_kind_hour ON usage_events(event_kind, utc_h
 _HOUR_FORMAT = "%Y-%m-%dT%HZ"
 _TITLE_WORD = re.compile(r"[^\W_]+")
 _MARKDOWN_ISSUE_CODES = {"layer_folder_mismatch", "topic_nesting_forbidden"}
+
+
+class _FileIssue(IndexErrorState):
+    """A single document can be retried on the next scan."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,7 +472,7 @@ class Indexer(SnapshotIndex):
                     opened = True
                     info = os.fstat(stream.fileno())
                     if info.st_nlink != 1:
-                        raise IndexErrorState(f"Memory files cannot be hard links: {relative}")
+                        raise _FileIssue("linked_path", "原文有硬链接，请将它保存为独立文件。")
                     data = stream.read()
                     after_read = os.fstat(stream.fileno())
                     latest = path.stat()
@@ -472,7 +481,7 @@ class Indexer(SnapshotIndex):
             except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
                 if not opened:
                     return None
-        raise IndexErrorState(f"File changed during indexing: {relative}")
+        raise _FileIssue("file_changed", f"File changed during indexing: {relative}")
 
     def reconcile(
         self, paths: Iterable[Path | str] | None = None, *, force_hash: bool = False,
@@ -497,16 +506,23 @@ class Indexer(SnapshotIndex):
     ) -> ReconcileResult:
         reparse = rebuild or self._parse_signature != _get_meta(connection, "parse_signature")
         lookup = "SELECT rel_path,node_id,mtime_ns,file_size,content_hash,anchor_date,updated_date,title FROM nodes"
-        duplicates = connection.execute("SELECT 1 FROM index_issues WHERE code='duplicate_id' LIMIT 1").fetchone()
-        full = reparse or duplicates or (paths is None and force_hash)
+        full = reparse or (paths is None and force_hash)
+        if not self.root.is_dir():
+            raise IndexErrorState(f"Memory directory is unavailable: {self.root}")
         if full or paths is None:
-            if not self.root.is_dir():
-                raise IndexErrorState(f"Memory directory is unavailable: {self.root}")
             candidates = set(iter_memory_paths(self.root) if full else changed_memory_paths(self.root, connection))
             candidates.update(p for p, in connection.execute("SELECT DISTINCT rel_path FROM index_issues"))
         else:
             candidates = {p for path in paths if (p := self._relative(path)) is not None}
-            candidates.update(resolve_memory_spelling(self.root, p) for p in tuple(candidates))
+            for relative in tuple(candidates):
+                try:
+                    candidates.add(resolve_memory_spelling(self.root, relative))
+                except OSError:
+                    # Keep the notified spelling. The read below records any persistent error.
+                    continue
+            # Reconsider discarded copies as well as the indexed path (looked
+            # up by ID below), without hashing unrelated files on each write.
+            candidates.update(p for p, in connection.execute("SELECT rel_path FROM index_issues WHERE code='duplicate_id'"))
         if full:
             rows = connection.execute(lookup)
         else:
@@ -525,8 +541,19 @@ class Indexer(SnapshotIndex):
         while remaining:
             relative = remaining.pop()
             previous = indexed.get(relative)
-            present = self._read_file(relative, previous, force_hash or reparse)
+            present = None
+            try:
+                present = self._read_file(relative, previous, force_hash or reparse)
+            except _FileIssue as error:
+                issues[relative] = [(error.code, str(error))]
+            except OSError as error:
+                # Running out of handles or memory affects the whole scan.
+                if error.errno in (errno.EMFILE, errno.ENFILE, errno.ENOMEM):
+                    raise
+                issues[relative] = [("unreadable_path", error.strerror or str(error))]
             if present is None:
+                # A failed read drops stale text and links like a deletion.
+                # Its issue keeps the path eligible for the next scan.
                 touched.add(relative)
                 if previous:
                     removed.add(relative)

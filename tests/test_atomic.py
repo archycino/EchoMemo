@@ -7,6 +7,21 @@ import sys
 import pytest
 
 from echomemo.atomic import replacement
+from echomemo.vectors import save_json
+
+
+def test_vector_json_flush_failure_preserves_previous_file(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    save_json(path, {"enabled": False})
+    original = path.read_bytes()
+
+    def full(_fd):
+        raise OSError(errno.ENOSPC, "disk full")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError, match="disk full"):
+        save_json(path, {"enabled": True})
+    assert path.read_bytes() == original and list(tmp_path.iterdir()) == [path]
 
 
 @pytest.mark.parametrize("stage", ["flush", "conflict", "busy"])

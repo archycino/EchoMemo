@@ -6,10 +6,10 @@ from itertools import batched
 import json
 import math
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 import httpx
 
+from .atomic import replacement
 from .indexer import search_fields
 from .tokenizer import normalize_text
 from .recall_state import Unavailable
@@ -85,14 +85,10 @@ class Endpoint:
 
 
 def save_json(target, data):
-    temp = NamedTemporaryFile(dir=target.parent, delete=False, mode="w", encoding="utf8")
-    path = Path(temp.name)
-    try:
-        with temp:
-            json.dump(data, temp)
-        path.replace(target)
-    finally:
-        path.unlink(missing_ok=True)
+    # Stream large embedding caches without allocating a second full copy.
+    chunks = json.JSONEncoder().iterencode(data)
+    with replacement(target, (chunk.encode("utf8") for chunk in chunks)):
+        pass
 
 
 def passages(text):

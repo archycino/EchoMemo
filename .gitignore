@@ -2,6 +2,7 @@
 
 # Local profiles and generated data. Keep user configuration outside the checkout.
 .data/
+.echomemo-backups/
 .echomemo.lock
 .echomemo-initialized
 .echomemo-roles.json
@@ -13,12 +14,19 @@ config.toml
 /dev/
 /demo/
 /runtime/
+deployment/
 /backups/
 /archives/
 /.benchmark/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.sqlite-journal
+*.sqlite3*
+*.db
+*.db-*
+*.log*
+*.jsonl
 .env
 .env.*
 !.env.example

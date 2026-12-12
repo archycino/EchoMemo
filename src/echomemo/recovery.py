@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -76,7 +76,7 @@ class RecoveryPending(RuntimeError):
     """The durable operation can be inspected or recovered by tx_id."""
 
     def __init__(self, tx_id: str):
-        super().__init__("The write is waiting for recovery")
+        super().__init__(f"写入 {tx_id} 等待恢复。请检查磁盘空间和文件占用，必要时用 recover 查看详情。")
         self.tx_id = tx_id
 
 
@@ -84,7 +84,25 @@ def content_hash(raw: bytes | None) -> str | None:
     return None if raw is None else sha256(raw).hexdigest()
 
 
-def checked_file(root: Path, rel_path: str) -> Path:
+def unique_index_entry(db, node_id):
+    """The path and version a caller can unambiguously read back by ID."""
+    return db.execute("""
+        SELECT rel_path,content_hash FROM nodes WHERE node_id=?1 AND NOT EXISTS (
+            SELECT 1 FROM index_issues WHERE code='duplicate_id' AND detail=?1
+        )
+    """, (node_id,)).fetchone()
+
+
+def fits_filename_limits(relative: str) -> bool:
+    # Check components even when a missing parent hides an invalid filename.
+    for part in relative.split("/"):
+        size = len(part.encode("utf-16-le")) // 2 if os.name == "nt" else len(os.fsencode(part))
+        if size > 255:
+            return False
+    return True
+
+
+def _location(root: Path, rel_path: str) -> Path:
     normalized = rel_path.replace("\\", "/")
     if not is_valid_memory_path(normalized):
         raise UnsafePath("Expected a Markdown path in a visible top-level memory folder")
@@ -102,11 +120,16 @@ def checked_file(root: Path, rel_path: str) -> Path:
             raise UnsafePath("A memory directory path contains a regular file")
     if not current.resolve().is_relative_to(root):
         raise UnsafePath("Memory path escapes the library")
-    if current.is_file() and current.stat().st_nlink != 1:
-        raise UnsafePath("Memory files cannot be hard links")
     if current.exists() and not current.is_file():
         raise UnsafePath("Memory path does not refer to a regular file")
     return current
+
+
+def checked_file(root: Path, rel_path: str) -> Path:
+    path = _location(root, rel_path)
+    if path.is_file() and path.stat().st_nlink != 1:
+        raise UnsafePath("Memory files cannot be hard links")
+    return path
 
 
 def read_bytes(root: Path, rel_path: str) -> bytes | None:
@@ -167,7 +190,7 @@ def iter_memory_paths(root: Path) -> Iterator[str]:
         yield relative
 
 
-def changed_memory_paths(root: Path, db: sqlite3.Connection, *, check_links=True) -> Iterator[str]:
+def changed_memory_paths(root: Path, db: sqlite3.Connection) -> Iterator[str]:
     """Compare directory metadata with the current index without opening every document."""
     previous = {p: (m, n) for p, m, n in db.execute("SELECT rel_path,mtime_ns,file_size FROM nodes")}
     for path, entry in memory_entries(root):
@@ -177,12 +200,13 @@ def changed_memory_paths(root: Path, db: sqlite3.Connection, *, check_links=True
             continue
         # Windows DirEntry.stat lacks a usable link count. Verify before reusing a row.
         try:
-            info = (os.stat(entry.path, follow_symlinks=False) if check_links and os.name == "nt"
+            info = (os.stat(entry.path, follow_symlinks=False) if os.name == "nt"
                     else entry.stat(follow_symlinks=False))
-        except FileNotFoundError:
+        except OSError:
+            # Let the per-document read distinguish a deletion from an inaccessible file.
             yield path
             continue
-        if (check_links and info.st_nlink != 1) or (info.st_mtime_ns, info.st_size) != stamp:
+        if info.st_nlink != 1 or (info.st_mtime_ns, info.st_size) != stamp:
             yield path
     yield from previous
 
@@ -458,6 +482,90 @@ def trash_path(root: Path, entry_id: str) -> Path:
     return checked_file(root.parent / ".data", f"trash/{UUID(entry_id).hex}.md")
 
 
+def _install(source: Path, path: Path) -> None:
+    """Claim a vacant name. A concurrent editor always keeps its own file."""
+    if os.name == "nt":
+        source.rename(path)
+    else:
+        os.link(source, path)
+        source.unlink()
+    _flush_dir(path.parent)
+
+
+@contextmanager
+def _stage(root, change, temporary):
+    path = checked_file(root, change.rel_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    checked_file(root, change.rel_path)
+    stream = os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+    try:
+        with stream:
+            stream.write(change.new_data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        yield temporary
+    finally:
+        # Cleanup must not turn an already published write into a failure.
+        with suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+def _scratch(root: Path, change: FileMutation, tx_id: str, index: int) -> Path:
+    # Recompute both names on restart. They never participate in Markdown scans.
+    path = root / change.rel_path
+    return path.with_name(f".echomemo-{UUID(tx_id).hex}-{index}.tmp")
+
+
+def _resume_file(root: Path, change: FileMutation, temporary: Path) -> None:
+    """Undo just the staging steps before comparing the journal with disk."""
+    path = _location(root, change.rel_path)
+    saved = temporary.with_suffix(".bak")
+    temporary.unlink(missing_ok=True)
+    if path.is_file() and path.stat().st_nlink == 2:
+        # Earlier releases used random temporary names. Only remove the second
+        # name of our exact pending creation, never a user's arbitrary link.
+        if change.old_hash is None and content_hash(path.read_bytes()) == change.new_hash:
+            for other in path.parent.glob(".echomemo-*.tmp"):
+                if not other.is_symlink() and other.samefile(path):
+                    other.unlink()
+                    break
+        elif saved.exists() and saved.samefile(path):
+            saved.unlink()  # Interrupted POSIX restoration of the displaced file.
+    if saved.exists():
+        if not path.exists():
+            _install(saved, path)
+        elif content_hash(saved.read_bytes()) == change.old_hash:
+            # The history already holds these exact bytes.
+            saved.unlink()
+
+
+def _apply(root: Path, change: FileMutation, temporary: Path) -> bool:
+    path = checked_file(root, change.rel_path)
+    if change.old_hash is None:
+        _install(temporary, path)
+        return True
+
+    # Inspect the actual file we took out of the way. A check immediately
+    # before replace() cannot protect an editor saving in between.
+    saved = temporary.with_suffix(".bak")
+    path.rename(saved)
+    try:
+        before = saved.stat()
+        if content_hash(saved.read_bytes()) != change.old_hash:
+            return False
+        _install(temporary, path)
+    finally:
+        if not path.exists():
+            _install(saved, path)
+    # An editor with a handle to the original can finish an in-place save
+    # during publication. Leave that version beside the note for review.
+    after = saved.stat()
+    if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size):
+        return False
+    saved.unlink()
+    return True
+
+
 def _move_to_trash(root, change, entry_id):
     # A same-volume rename preserves the actual file even if an editor races us.
     source = checked_file(root, change.rel_path)
@@ -478,42 +586,10 @@ def _move_to_trash(root, change, entry_id):
         return True
     # An editor saved between validation and rename. Put its bytes back only
     # if the original location is free. Keep the moved copy for inspection.
-    _apply(root, FileMutation(change.rel_path, None, actual))
+    restore = FileMutation(change.rel_path, None, actual)
+    with _stage(root, restore, _scratch(root, restore, entry_id, 0)) as temp:
+        _install(temp, source)
     return False
-
-
-def _apply(root: Path, change: FileMutation) -> bool:
-    """Apply only over the journaled old bytes and publish creation exclusively."""
-    path = checked_file(root, change.rel_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    checked_file(root, change.rel_path)
-    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".echomemo-", suffix=".tmp", delete=False) as file:
-        temp = Path(file.name)
-        try:
-            file.write(change.new_data)
-            file.flush()
-            os.fsync(file.fileno())
-        except BaseException:
-            file.close()
-            temp.unlink(missing_ok=True)
-            raise
-    try:
-        if content_hash(read_bytes(root, change.rel_path)) != change.old_hash:
-            return False
-        if change.old_hash is None:
-            try:
-                if os.name == "nt":
-                    temp.rename(path)  # Fails if another process created the target.
-                else:
-                    os.link(temp, path)
-            except FileExistsError:
-                return False
-        else:
-            temp.replace(path)
-        _flush_dir(path.parent)
-        return True
-    finally:
-        temp.unlink(missing_ok=True)
 
 
 Publish = Callable[[sqlite3.Connection, tuple[str, ...]], None]
@@ -567,7 +643,8 @@ class RecoveryStore:
             return None
         tx_id, raw = row
         manifest = json.loads(raw)
-        return {"tx_id": tx_id, "conflicts": manifest["conflicts"], "applied": manifest["applied"]}
+        return {"tx_id": tx_id, "conflicts": manifest["conflicts"], "applied": manifest["applied"],
+                "backups": manifest.get("backups", {})}
 
     def status(self, tx_id: str) -> dict | None:
         with closing(self.connect()) as db:
@@ -575,9 +652,18 @@ class RecoveryStore:
         if not row:
             return None
         manifest = json.loads(row[1])
-        return {"tx_id": tx_id, "state": row[0], "paths": [item["path"] for item in manifest["files"]],
-                "conflicts": manifest.get("conflicts", {}), "applied": manifest.get("applied", []),
-                "response": manifest.get("response") if row[0] == "committed" else None}
+        result = {"tx_id": tx_id, "state": row[0], "paths": [item["path"] for item in manifest["files"]],
+                  "conflicts": manifest.get("conflicts", {}), "applied": manifest.get("applied", []),
+                  "backups": manifest.get("backups", {}),
+                  "response": manifest.get("response") if row[0] == "committed" else None}
+        if row[0] == "prepared":
+            try:
+                changes, actions = self._pending_changes(tx_id, manifest)
+                result.update(self._inspect(tx_id, changes, actions))
+            except (ValueError, OSError) as error:
+                # Still identify the transaction if history cannot be verified.
+                result["error"] = str(error)
+        return result
 
     def prepare_locked(self, changes: tuple[FileMutation | TrashMove, ...], response: dict, *,
                        request_id: str | None = None, request_hash: str | None = None,
@@ -588,6 +674,21 @@ class RecoveryStore:
         manifest = {"files": [change.encode() for change in changes], "response": response,
                     "request_id": request_id, "request_hash": request_hash, "hint_query": hint_query}
         actions = bin_actions or {}
+        # Writing the actual staged bytes is also the preflight. No extra probe,
+        # no prepared transaction if a folder or file cannot be created.
+        with ExitStack() as staging:
+            try:
+                for index, change in enumerate(changes):
+                    if isinstance(change, FileMutation):
+                        temp = _scratch(self.root, change, tx_id, index)
+                        staging.enter_context(_stage(self.root, change, temp))
+                self._record(tx_id, manifest, changes, actions, history)
+            except (OSError, sqlite3.OperationalError) as error:
+                raise WriteError("write_failed", "无法准备写入，请检查文件占用、目录权限和磁盘空间。") from error
+            self.marker("prepared", tx_id)
+            return tx_id, self._finish(tx_id, manifest, prepared=(changes, actions))
+
+    def _record(self, tx_id, manifest, changes, actions, history):
         with closing(self.connect()) as db:
             # Originals and the pending journal must survive or fail together.
             db.execute("BEGIN IMMEDIATE")
@@ -613,8 +714,6 @@ class RecoveryStore:
                             json.dumps(action, ensure_ascii=False) if action else None))
             db.execute("INSERT INTO mutation_log VALUES (?, 'prepared', ?)", (tx_id, self._encode(manifest)))
             db.commit()
-        self.marker("prepared", tx_id)
-        return tx_id, self._finish(tx_id, manifest, prepared=(changes, actions))
 
     def recover_locked(self, db: sqlite3.Connection | None = None) -> None:
         with (closing(self.connect()) if db is None else nullcontext(db)) as reader:
@@ -645,7 +744,7 @@ class RecoveryStore:
     def _observe(self, change: FileMutation | TrashMove) -> tuple[str | None, bool]:
         try:
             return content_hash(read_bytes(self.root, change.rel_path)), True
-        except UnsafePath:
+        except (OSError, UnsafePath):
             return None, False
 
     def _pending_changes(self, tx_id, manifest):
@@ -685,43 +784,116 @@ class RecoveryStore:
                 raise ValueError("Incomplete pending write")
         return changes, actions
 
-    def _finish(self, tx_id: str, manifest: dict, *, prepared=None) -> dict:
-        recovering = prepared is None
+    def _inspect(self, tx_id, changes, actions):
+        """Classify by disk evidence, including partially completed batches."""
+        def matches_saved(saved, expected):
+            try:
+                return content_hash(saved.read_bytes()) == expected
+            except OSError:
+                return False  # Keep inaccessible originals and report the conflict.
+
+        applied, pending, conflicts, backups = [], [], {}, {}
+        for index, change in enumerate(changes):
+            path = change.rel_path
+            if change.old_hash is None and not fits_filename_limits(path):
+                conflicts[path] = None
+                continue
+            actual, safe = self._observe(change)
+            if isinstance(change, TrashMove):
+                saved = trash_path(self.root, actions[path]["entry_id"])
+                if saved.exists() and matches_saved(saved, change.old_hash):
+                    applied.append(path)
+                    if not safe or actual is not None:
+                        conflicts[path] = actual
+                    continue
+            else:
+                saved = _scratch(self.root, change, tx_id, index).with_suffix(".bak")
+                if saved.exists():
+                    backups[path] = saved.relative_to(self.root).as_posix()
+                    if safe and actual is None and matches_saved(saved, change.old_hash):
+                        pending.append(path)
+                        continue
+                if safe and actual == change.new_hash:
+                    applied.append(path)
+                    continue
+            if not safe or actual != change.old_hash:
+                conflicts[path] = actual
+            else:
+                pending.append(path)
+        return dict(applied=applied, pending=pending, conflicts=conflicts, backups=backups)
+
+    def maintenance(self, abort=None):
+        """Inspect without replay, or stop one operation without undoing any published files."""
+        with self.lock():
+            with closing(self.connect()) as db:
+                rows = dict(db.execute("SELECT tx_id, manifest FROM mutation_log WHERE state='prepared'"))
+            if abort is None:
+                return {"transactions": [self.status(key) for key in rows]}
+            if abort not in rows:
+                raise WriteError("conflict", "本库没有这笔待恢复写入，请重新查看。")
+            self._finish(abort, json.loads(rows[abort]), abort=True)
+            return self.status(abort)
+
+    def _write_files(self, tx_id, changes, actions, *, recovering, abort):
+        applied, conflicts, backups = [], {}, {}
+        paths = tuple(c.rel_path for c in changes)
+        if recovering:
+            # An older version could journal a creation the filesystem cannot
+            # represent. That path has never existed and cannot be indexed.
+            invalid = {c.rel_path for c in changes if c.old_hash is None and not fits_filename_limits(c.rel_path)}
+            paths = tuple(p for p in paths if p not in invalid)
+            for index, change in enumerate(changes):
+                if isinstance(change, FileMutation) and change.rel_path not in invalid:
+                    try:
+                        _resume_file(self.root, change, _scratch(self.root, change, tx_id, index))
+                    except (OSError, UnsafePath):
+                        conflicts[change.rel_path] = self._observe(change)[0]
+            seen = self._inspect(tx_id, changes, actions)
+            applied, backups = seen["applied"], seen["backups"]
+            conflicts.update(seen["conflicts"])
+            for path in backups:
+                conflicts.setdefault(path, None)
+            if abort:
+                pending = set(seen["pending"])
+                conflicts.update({c.rel_path: c.old_hash for c in changes if c.rel_path in pending})
+            if conflicts or abort:
+                return paths, applied, conflicts, backups
+
+        completed = set(applied)
+        for index, change in enumerate(changes):
+            path = change.rel_path
+            if path in completed:
+                continue
+            try:
+                if isinstance(change, TrashMove):
+                    ok = _move_to_trash(self.root, change, actions[path]["entry_id"])
+                else:
+                    temp = _scratch(self.root, change, tx_id, index)
+                    with (_stage(self.root, change, temp) if recovering else nullcontext()):
+                        ok = _apply(self.root, change, temp)
+            except (OSError, UnsafePath):
+                # A failed file operation can be settled. A database failure
+                # during publication must still leave a retryable transaction.
+                ok = False
+            if not ok:
+                seen = self._inspect(tx_id, changes, actions)
+                backups = seen["backups"]
+                if path in seen["applied"]:
+                    applied.append(path)
+                conflicts[path] = self._observe(change)[0]
+                break
+            applied.append(path)
+            self.marker("file_replaced", tx_id, path)
+        return paths, applied, conflicts, backups
+
+    def _finish(self, tx_id: str, manifest: dict, *, prepared=None, abort=False) -> dict:
         try:
-            applied = []
-            conflicts = {}
-            pending = []
             changes, actions = prepared or self._pending_changes(tx_id, manifest)
+            paths, applied, conflicts, backups = self._write_files(
+                tx_id, changes, actions, recovering=prepared is None, abort=abort)
 
             def moving(path):
                 return actions.get(path, {}).get("action") == "trash"
-
-            for change in changes:
-                if recovering and moving(change.rel_path):
-                    saved = trash_path(self.root, actions[change.rel_path]["entry_id"])
-                    if saved.exists() and content_hash(saved.read_bytes()) == change.old_hash:
-                        applied.append(change.rel_path)
-                        if read_bytes(self.root, change.rel_path) is not None:
-                            conflicts[change.rel_path] = self._observe(change)[0]
-                        continue
-                if recovering and not moving(change.rel_path):
-                    actual, safe = self._observe(change)
-                    if safe and actual == change.new_hash:
-                        applied.append(change.rel_path)
-                        continue
-                    if not safe or actual != change.old_hash:
-                        conflicts[change.rel_path] = actual
-                        continue
-                pending.append(change)
-            if not conflicts:
-                for change in pending:
-                    ok = (_move_to_trash(self.root, change, actions[change.rel_path]["entry_id"]) if moving(change.rel_path)
-                          else _apply(self.root, change))
-                    if not ok:
-                        conflicts[change.rel_path] = self._observe(change)[0]
-                        break
-                    applied.append(change.rel_path)
-                    self.marker("file_replaced", tx_id, change.rel_path)
 
             # Editors do not take our lock. A previously written member of a
             # batch may have changed while another member was being applied.
@@ -732,11 +904,10 @@ class RecoveryStore:
                         actual, safe = self._observe(change)
                         if not safe or actual != getattr(change, "new_hash", None):
                             conflicts[change.rel_path] = actual
-            manifest = {**manifest, "applied": applied, "conflicts": conflicts}
-            state = "conflict" if conflicts else "committed"
+            manifest = {**manifest, "applied": applied, "conflicts": conflicts, "backups": backups}
+            state = "conflict" if conflicts or abort else "committed"
             with closing(self.connect()) as db:
                 db.execute("BEGIN IMMEDIATE")
-                paths = tuple(change.rel_path for change in changes)
                 self.publish(db, paths)
                 history = db.execute("SELECT info FROM change_history WHERE tx_id=?", (tx_id,)).fetchone()
                 if not history:
@@ -752,6 +923,14 @@ class RecoveryStore:
                 db.execute("UPDATE change_history SET info=? WHERE tx_id=?",
                            (json.dumps(info, ensure_ascii=False), tx_id))
                 response = manifest["response"]
+                # A disk write is not a successful receipt if the published ID
+                # points elsewhere. Settle this in the same transaction on recovery too.
+                if state == "committed" and not actions and "rel_path" in response:
+                    path = response["rel_path"]
+                    current = unique_index_entry(db, response["id"])
+                    if current != (path, response["content_hash"]):
+                        conflicts[path] = current[1] if current and current[0] == path else None
+                        state = "conflict"
                 # A later conflict must not hide a move already made.
                 for path in applied:
                     if not (entry := actions.get(path)):
@@ -761,7 +940,7 @@ class RecoveryStore:
                                    (entry["entry_id"], entry["id"], json.dumps(entry, ensure_ascii=False)))
                     else:
                         db.execute("UPDATE trash_entries SET restored_by=? WHERE entry_id=?", (tx_id, entry["entry_id"]))
-                if not conflicts:
+                if state == "committed":
                     if self.hints and manifest["hint_query"]:
                         try:
                             response["similar_hints"] = self.hints(db, manifest["hint_query"])[:3]
@@ -776,4 +955,4 @@ class RecoveryStore:
         except (OSError, sqlite3.Error, ValueError, RuntimeError, KeyError, TypeError) as error:
             raise RecoveryPending(tx_id) from error
         self.marker("published", tx_id)
-        return {"state": state, "response": response, "conflicts": conflicts, "applied": applied}
+        return {"state": state, "response": response, "conflicts": conflicts, "applied": applied, "backups": backups}

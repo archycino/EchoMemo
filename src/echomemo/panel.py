@@ -104,7 +104,7 @@ class AttachRole(Target):
 
 
 class RecallSettings(Target):
-    action: Literal["test", "enable", "disable", "rebuild"]
+    action: Literal["test", "enable", "disable", "rebuild", "cleanup"]
     revision: str
     url: str = ""
     model: str = ""

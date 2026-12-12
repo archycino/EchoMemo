@@ -1,6 +1,6 @@
 [project]
 name = "echomemo"
-version = "0.5.7"
+version = "0.5.8"
 description = "Local Markdown memory engine"
 readme = "README.md"
 authors = [{name = "ArchyCino"}]
@@ -38,8 +38,10 @@ dev = ["pytest"]
 requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["echomemo"]
+package-dir = {"" = "src"}
+include-package-data = false
 
 [tool.setuptools.data-files]
 "share/echomemo/examples" = ["examples/north.md", "examples/south.md", "examples/recall-guide.md"]
@@ -50,4 +52,7 @@ where = ["src"]
 testpaths = ["tests"]
 
 [tool.setuptools.package-data]
-echomemo = ["dreaming.md", "static/*", "static/assets/*"]
+echomemo = [
+    "dreaming.md", "static/index.html", "static/echo.svg", "static/favicon.svg", "static/licenses.md",
+    "static/assets/*-????????.js", "static/assets/*-????????.css",
+]

@@ -244,6 +244,22 @@ def test_repeated_search_reuses_source_index_without_opening_markdown(libraries,
         assert b.memory_read("same", **ref(again))["source"] == "shared"
 
 
+def test_offline_source_excludes_new_hardlink_until_file_is_regular_again(libraries, tmp_path):
+    store, source, reader, _ = libraries
+    grant(store)
+    who = ref(search(reader)["shared"][0])
+    doc = source.memory_read("same")
+    alias = tmp_path / "linked.md"
+    alias.hardlink_to(source.writer.root / doc["rel_path"])
+    with pytest.raises(WriteError) as denied:
+        reader.memory_read("same", **who)
+    assert denied.value.code == "shared_unavailable"
+    assert reader.memory_read("atlas", **who)["children"] == []
+    assert reader.memory_read("same")["body"] != doc["body"]
+    alias.unlink()
+    assert reader.memory_read("same", **who)["body"] == doc["body"]
+
+
 def test_live_source_and_unrelated_grants_do_not_invalidate_read(libraries, monkeypatch):
     store, a, b, c = libraries
     grant(store, "detail", "same")

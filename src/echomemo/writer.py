@@ -24,7 +24,7 @@ from .modules import LIFECYCLE_STATUSES, ModuleRegistry, load_modules
 from .relations import WRITTEN_RELATIONS
 from .recovery import (
     FileMutation, RecoveryPending, RecoveryStore, UnsafePath, checked_file, content_hash, read_bytes,
-    resolve_memory_spelling,
+    fits_filename_limits, resolve_memory_spelling, unique_index_entry,
 )
 from .share_changes import NEWLY_READABLE, sharing_effects
 
@@ -222,7 +222,7 @@ class Writer:
                 or any(other.layer != "L_topic" for _, _, other in targets.values())):
             raise WriteError("invalid_metadata", "succeeds_topic requires distinct existing topics")
 
-    def _find(self, node_ids: set[str], *, current_db=None) -> dict:
+    def _find(self, node_ids: set[str], *, current_db=None, verify_missing: bool = False) -> dict:
         """Resolve requested IDs. Refresh once if any requested ID has no matching file."""
         for attempt in range(2):
             with (nullcontext(current_db) if current_db is not None else self.indexer.snapshot()) as db:
@@ -243,7 +243,7 @@ class Writer:
                     found[node_id] = path, raw, doc
             if current_db is not None or attempt or found.keys() == node_ids:
                 return found
-            self.indexer.reconcile(force_hash=False)
+            self.indexer.reconcile(force_hash=verify_missing)
 
     @contextmanager
     def locked_documents(self, node_ids: set[str]):
@@ -272,8 +272,12 @@ class Writer:
             if len(changes) == 1 and (trash := options.get("bin_actions", {}).get(changes[0].rel_path)):
                 raise WriteError("conflict", "原文已变化或被占用，请重新核对。若已移出，原件保留在 "
                                  f".data/trash/{trash['entry_id']}.md", tx_id=tx_id, conflicts=conflicts)
-            raise WriteError("conflict", "An external editor changed an affected file", tx_id=tx_id,
-                             conflicts=conflicts, applied=result["applied"],
+            message = ("写入遇到冲突，已有内容写入。请先核对变更历史，避免重复提交。" if result["applied"]
+                       else "原文已变化或无法写入，请核对后重试。")
+            if result["backups"]:
+                message += "另存的版本在 Memory 下的 " + "、".join(result["backups"].values())
+            raise WriteError("conflict", message, tx_id=tx_id,
+                             conflicts=conflicts, applied=result["applied"], backups=result["backups"],
                              current_hash=next(iter(conflicts.values())) if len(changes) == 1 else None)
         return result["response"]
 
@@ -291,6 +295,15 @@ class Writer:
         saved_hash, response = receipt
         if saved_hash != _fingerprint(payload):
             raise WriteError("conflict", "The request ID already belongs to a different creation", request_id=request_id)
+        # A retry can precede the watcher's notification. Check the original
+        # path, but keep the original receipt after legitimate in-place edits.
+        self.indexer.reconcile([response["rel_path"]], force_hash=True)
+        with self.indexer.snapshot() as db:
+            current = unique_index_entry(db, response["id"])
+        if not current or current[0] != response["rel_path"]:
+            raise WriteError("conflict", "这次新建已有记录，但当前编号重复、缺失或位置已变。请核对原文，勿重复新建。",
+                             id=response["id"], rel_path=response["rel_path"], tx_id=response["tx_id"],
+                             request_id=request_id)
         return WriteResult(**response)
 
     def write(self, mode: str, *, node_id: str | None = None, folder: str | None = None,
@@ -348,7 +361,7 @@ class Writer:
         if request_id and (receipt := self.store.receipt(request_id)):
             return self._replay(request_id, receipt, request)
         if request_id and (failed := self.store.failed_request(request_id)):
-            raise WriteError("conflict", "This creation request is already recorded as an external edit conflict",
+            raise WriteError("conflict", "这次新建已记录冲突。请先核对原文和变更历史，避免重复新建。",
                              request_id=request_id, **failed)
         today = self.today().isoformat()
         date_value = meta.get("date", today)
@@ -379,11 +392,16 @@ class Writer:
                     raise WriteError("invalid_path", "Topic drawers are created directly under 00_Topics")
                 destination += f"/{sub_folder}"
             name = _candidate_name(supplied_title)
-        path = resolve_memory_spelling(self.root, f"{destination}/{name}.md")
+        relative = f"{destination}/{name}.md"
+        if not fits_filename_limits(relative):
+            raise WriteError("invalid_path", "目录名或文件名过长，请缩短后重试。")
+        path = resolve_memory_spelling(self.root, relative)
         checked_file(self.root, path)
         if (existing := read_bytes(self.root, path)) is not None:
             raise WriteError("conflict", "A file already exists at the target path", current_hash=content_hash(existing))
-        if node_id is not None and self._find({effective_id}):
+        # A hand-picked ID may already occur in an external edit with the same
+        # timestamp and size. Automatic IDs stay on the ordinary indexed path.
+        if node_id is not None and self._find({effective_id}, verify_missing=True):
             raise WriteError("conflict", "The node ID is already in use", id=effective_id)
 
         raw = render_markdown({**meta, "layer": layer, "id": effective_id, "date": date_value, "updated": today},

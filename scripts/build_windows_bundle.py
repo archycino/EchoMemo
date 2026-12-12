@@ -32,6 +32,12 @@ PYTHON_NOTICES = (
     "bzip2", "expat", "hacl-star", "libffi", "liblzma", "libuuid", "mpdecimal", "openssl-3", "sqlite", "tcl",
     "tix", "zlib",
 )
+PRIVATE_FOLDERS = {".data", ".echomemo-backups", "backups", "profiles", "archives"}
+PRIVATE_FILE = re.compile(
+    r"config\.toml|.*\.local\.toml|\.env.*|\.echomemo.*|settings\.json|"
+    r".*\.(?:sqlite3?|db)(?:-(?:wal|shm|journal)|\.bak)?|.*\.(?:log|jsonl)(?:[.-].*)?",
+    re.IGNORECASE,
+)
 BUILD_ENV = {
     name: value
     for name, value in os.environ.items()
@@ -108,8 +114,23 @@ def copy_third_party_notices(lock, bundle):
         copy_source(runtime_notices / f"LICENSE.{component}.txt", bundle)
 
 
+def public_examples(root):
+    """Use the same explicit file list as the source distribution."""
+    names = set()
+    for line in (root / "MANIFEST.in").read_text(encoding="utf-8").splitlines():
+        if line.startswith("include examples/shawujing/"):
+            pattern = line.removeprefix("include ")
+            name = pattern.replace("?", " ")
+            if list(root.glob(pattern)) != [root / name]:
+                raise ValueError(f"Missing or ambiguous example file: {name}")
+            names.add(name)
+    if "examples/shawujing/settings.toml" not in names:
+        raise ValueError("Missing the standard shawujing example")
+    return names
+
+
 def package_sources(package, patterns):
-    paths = set(package.rglob("*.py"))
+    paths = set(package.glob("*.py"))
     for pattern in patterns:
         paths.update(path for path in package.glob(pattern) if path.is_file())
     return {path.relative_to(package) for path in paths}
@@ -214,7 +235,20 @@ print(json.dumps(sorted((item.name, item.version) for item in importlib.metadata
     print(f"Verified CPython, native modules, package data and {len(installed)} installed distributions", flush=True)
 
 
-def write_bundle(bundle, runtime, archive):
+def check_entries(names, examples):
+    for name in names:
+        path = PurePosixPath(name.replace("\\", "/").lower())
+        folders = set(path.parts[:-1])
+        demo = path.parts[0] == "examples" or folders & {"memory", "vault"}
+        if ((demo and name not in examples) or folders & PRIVATE_FOLDERS
+                or PRIVATE_FILE.fullmatch(path.name) or path.as_posix() == "deployment/default.json"):
+            raise ValueError(f"Unexpected release file: {name}")
+    missing = set(examples).difference(names)
+    if missing:
+        raise ValueError(f"Missing public example files: {sorted(missing)}")
+
+
+def write_bundle(bundle, runtime, archive, examples=()):
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as package:
         for path in sorted(bundle.rglob("*")):
             if not path.is_file():
@@ -226,6 +260,7 @@ def write_bundle(bundle, runtime, archive):
                 raise ValueError(f"Do not bundle Microsoft Visual C++ runtime files: {path.name}")
             package.write(path, path.relative_to(bundle).as_posix())
     with zipfile.ZipFile(archive) as package:
+        check_entries(package.namelist(), examples)
         damaged = package.testzip()
         if damaged is not None:
             raise ValueError(f"Archive verification failed: {damaged}")
@@ -243,6 +278,7 @@ def build(output, cache, offline):
     setuptools = project["tool"]["setuptools"]
     if not (ROOT / "src/echomemo/static/index.html").is_file():
         raise ValueError("Build the workbench with npm run build in web before packaging")
+    examples = public_examples(ROOT)
     for filename in SYSTEM_DLLS:
         if not (Path(os.environ["SystemRoot"]) / "System32" / filename).is_file():
             raise ValueError(f"Install Microsoft Visual C++ v14 x64 on the build machine (missing {filename})")
@@ -263,22 +299,8 @@ def build(output, cache, offline):
         for filename in ("DEPLOY.md", "LICENSE"):
             copy_source(Path(filename), bundle)
         copy_third_party_notices(lock, bundle)
-        samples = sorted((ROOT / "examples").glob("*/settings.toml"))
-        if ROOT / "examples/shawujing/settings.toml" not in samples:
-            raise ValueError("Missing the standard shawujing example")
-        for settings in samples:
-            sample = settings.parent
-            copy_source(settings.relative_to(ROOT), bundle)
-            if (sample / "README.md").is_file():
-                copy_source((sample / "README.md").relative_to(ROOT), bundle)
-            for folder in ("Memory", "Vault"):
-                if folder == "Vault" and not (sample / folder).exists() and sample.name != "shawujing":
-                    continue
-                documents = sorted((sample / folder).rglob("*.md"))
-                if not documents:
-                    raise ValueError(f"Example is missing Markdown files in {sample / folder}")
-                for document in documents:
-                    copy_source(document.relative_to(ROOT), bundle)
+        for name_in_bundle in sorted(examples):
+            copy_source(Path(name_in_bundle), bundle)
         runtime = bundle / "app" / version
         extract_python(archive, runtime)
         python = runtime / "python.exe"
@@ -303,7 +325,7 @@ def build(output, cache, offline):
         run("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
             ROOT / "scripts/build_windows_entry.ps1", "-OutputPath", bundle / "EchoMemo.exe")
         result = stage / name
-        write_bundle(bundle, runtime, result)
+        write_bundle(bundle, runtime, result, examples)
         checksum = stage / f"{name}.sha256"
         checksum.write_bytes(f"{sha256(result)}  {name}\n".encode("ascii"))
         # On Windows rename refuses to overwrite. The ZIP appears last, with its checksum ready.

@@ -4,6 +4,7 @@ import ctypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from pathlib import Path
 import shutil
 from threading import Event, Thread
 from time import monotonic, sleep
@@ -72,6 +73,113 @@ def panel(live_panel):
         return client.post(path, json=data | kw)
 
     return config, post
+
+
+@pytest.fixture
+def requests_sent(monkeypatch):
+    sent = []
+
+    def embed(url, **kw):
+        payload = kw["json"]
+        sent.append(payload)
+        rows = [dict(index=i, embedding=[1, 0]) for i, _ in enumerate(payload["input"])]
+        return httpx.Response(200, request=httpx.Request("POST", url), json={"data": rows})
+
+    mock_provider(monkeypatch, embed)
+    return sent
+
+
+def test_failed_grant_save_keeps_current_model_and_cache(panel, monkeypatch, requests_sent):
+    _, post = panel
+    first = post("enable", authorized=True).json()
+
+    def full(*args):
+        raise OSError("private storage path")
+
+    monkeypatch.setattr(vector_settings, "save_json", full)
+    response = post("enable", revision=first["revision"], model="other", authorized=True)
+    assert response.is_error and "private" not in response.text
+    assert post().json() == first
+    assert [p["input"] for p in requests_sent if p["model"] == "other"] == [["The library opens in spring."]]
+
+
+def test_grant_survives_index_timeout_and_watcher_can_catch_up(panel, monkeypatch, requests_sent):
+    config, post = panel
+
+    def busy(*args, **kwargs):
+        raise TimeoutError("private lock path")
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(vector_settings, "file_lock", busy)
+        response = post("enable", authorized=True)
+        assert [p["input"] for p in requests_sent] == [["The library opens in spring."]]
+    saved = vector_settings.settings(vector_settings.directory(config))
+    assert saved["enabled"]
+    assert response.is_success, response.text
+    state = response.json()
+    assert state["enabled"] and state["revision"] == saved["revision"]
+    assert not state["ready"] and "超时" in state["error"] and "private" not in response.text
+    (config.memory.memory_dir / "02_Notes/new.md").write_text("---\nid: new\n---\nNew entry", encoding="utf8")
+    # The previous two documents can be ready before the watcher sees the new file.
+    wait_for(lambda: (s := post().json())["total"] == 3 and s["ready"])
+    assert any("New entry" in text for p in requests_sent for text in p["input"])
+    assert not post().json()["error"]
+
+
+def test_index_failure_does_not_hide_grant_or_prevent_disable(panel, monkeypatch, requests_sent):
+    from echomemo.writer import Writer
+
+    _, post = panel
+
+    def unavailable(*args, **kwargs):
+        raise WriteError("lock_timeout", "private details")
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(Writer, "reconcile", unavailable)
+        blocked.setattr(Writer, "read_snapshot", unavailable)
+        state = post("enable", authorized=True).json()
+        assert state["enabled"] and state["error"] and "private" not in state["error"]
+        fresh = post().json()
+        assert fresh["enabled"] and fresh["error"] and not fresh["ready"]
+        assert not post("disable", revision=state["revision"]).json()["enabled"]
+    assert len(requests_sent) == 1
+
+
+@pytest.mark.parametrize("action", ["enable", "disable"])
+def test_busy_old_cache_does_not_undo_grant_change(panel, monkeypatch, requests_sent, action):
+    config, post = panel
+    first = post("enable", authorized=True, key="old-key" if os.name == "nt" else "").json()
+    folder = vector_settings.directory(config)
+    old = vector_settings.cache(folder, first)
+    other = folder / "other.json"
+    other.touch()
+    unlink = Path.unlink
+
+    def busy(path, **kwargs):
+        if path == old:
+            raise PermissionError("busy")
+        return unlink(path, **kwargs)
+
+    with old.open("rb"), monkeypatch.context() as blocked:
+        if os.name != "nt":  # Windows prevents unlink while the reader is open.
+            blocked.setattr(Path, "unlink", busy)
+        response = post(action, revision=first["revision"], model="second", authorized=True)
+    saved = vector_settings.settings(folder)
+    assert saved["enabled"] == (action == "enable") and saved["revision"] != first["revision"]
+    assert response.is_success, response.text
+    state = response.json()
+    assert state["enabled"] == saved["enabled"] and state["revision"] == saved["revision"]
+    assert state["cleanup_pending"] and post().json()["cleanup_pending"] and old.exists()
+    if state["enabled"]:
+        assert state["ready"] and state["model"] == requests_sent[-1]["model"] == "second"
+    else:
+        assert not saved["secret"] and not state["has_key"]
+    before = len(requests_sent)
+    assert post("cleanup", revision=first["revision"]).is_error
+    cleaned = post("cleanup", revision=state["revision"]).json()
+    assert not cleaned["cleanup_pending"] and not old.exists() and other.exists()
+    assert cleaned["revision"] == saved["revision"] and len(requests_sent) == before
+    assert cleaned["ready"] == state["enabled"]
 
 
 def test_live_role_switches_without_reconnect(panel, monkeypatch):
