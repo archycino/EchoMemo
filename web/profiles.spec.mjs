@@ -81,11 +81,14 @@ test("install once, then create or attach a role from the workbench", async ({
     await second.getByLabel("角色库路径").fill(join(home, "profiles", "later"));
     await click("接入此库");
     await click("切换到后来者");
+    await expect(
+      second.getByLabel("切换角色").locator("option:checked"),
+    ).toHaveText("后来者");
+    await click("阅读");
     await expect(second.locator(".paper")).toContainText("我来自后来");
-    await second.close();
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect(role.locator("option")).toContainText(["后来者"]);
     await expect(role.locator("option:checked")).toHaveText("青玉");
+    await second.close();
     await page.reload();
     await expect(role.locator("option")).toHaveCount(7);
     await role.selectOption({ label: "星图" });
