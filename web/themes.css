@@ -1,0 +1,87 @@
+[data-theme="paper"] {
+  --bg-paper: #faf9f6;
+  --bg-rail: #f1efea;
+  --bg-subtle: #e8e5de;
+  --bg-tonal: #e4ece9;
+  --bg-tonal-active: #d2e1dc;
+  --text-1: #1b2321;
+  --text-2: #525e5a;
+  --text-3: #828e8a;
+  --accent: #225850;
+  --status-active: #228b5b;
+  --status-paused: #c9851c;
+  --status-completed: #3b72b3;
+  --status-archived: #8c9692;
+  --danger: #b53535;
+}
+[data-theme="primer"] {
+  --bg-paper: #ffffff;
+  --bg-rail: #f4f6f8;
+  --bg-subtle: #e9edf2;
+  --bg-tonal: #e8effa;
+  --bg-tonal-active: #d6e3f6;
+  --text-1: #171f2a;
+  --text-2: #4d596a;
+  --text-3: #7e8a9b;
+  --accent: #264b8a;
+  --status-active: #1f8856;
+  --status-paused: #c78418;
+  --status-completed: #346bb3;
+  --status-archived: #8893a2;
+  --danger: #b5303a;
+}
+[data-theme="sand"] {
+  --bg-paper: #fcf9f4;
+  --bg-rail: #f2ece2;
+  --bg-subtle: #e8e0d4;
+  --bg-tonal: #f1e4d8;
+  --bg-tonal-active: #e6d3c1;
+  --text-1: #281f18;
+  --text-2: #5d4e42;
+  --text-3: #8c7d70;
+  --accent: #8a4931;
+  --status-active: #3a8454;
+  --status-paused: #c4811a;
+  --status-completed: #4d6e96;
+  --status-archived: #94887d;
+  --danger: #ad3c2f;
+}
+[data-theme="obsidian"] {
+  --bg-paper: #14171e;
+  --bg-rail: #101319;
+  --bg-subtle: #1d222d;
+  --bg-tonal: #1e2536;
+  --bg-tonal-active: #29334b;
+  --text-1: #e9edf5;
+  --text-2: #a2adc2;
+  --text-3: #6f7a91;
+  --accent: #7d9cf4;
+  --status-active: #5ed098;
+  --status-paused: #e6b76c;
+  --status-completed: #7daef5;
+  --status-archived: #7a8499;
+  --danger: #f08a8a;
+}
+[data-theme="pine"] {
+  --bg-paper: #151b19;
+  --bg-rail: #101513;
+  --bg-subtle: #1d2623;
+  --bg-tonal: #1d2d28;
+  --bg-tonal-active: #273e37;
+  --text-1: #e7efea;
+  --text-2: #9fb1a8;
+  --text-3: #6e8077;
+  --accent: #72c2a2;
+  --status-active: #62cc9c;
+  --status-paused: #e3b66c;
+  --status-completed: #7caee0;
+  --status-archived: #7a8b83;
+  --danger: #ee8d8d;
+}
+:root {
+  --review-unreviewed-bg: #bf5259;
+  --review-unreviewed-text: #fff;
+  --wake-topics: color-mix(in srgb, var(--accent) 55%, var(--status-active));
+  --wake-recent: var(--status-paused);
+  --wake-glossary: var(--status-completed);
+}

@@ -1,0 +1,70 @@
+.serviceLog .panelHeading {
+  flex-wrap: wrap;
+}
+.serviceLog .panelHeadingText {
+  flex: 1 1 240px;
+}
+.serviceLog .panelActions button {
+  min-height: 36px;
+  white-space: nowrap;
+}
+.serviceLogCard {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg-paper);
+}
+.serviceLogMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding: 12px 16px;
+}
+.serviceLogMeta h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.serviceLogMeta span,
+.serviceLogHint {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.serviceLogCard .panelCode {
+  margin: 0;
+  border-block: 1px solid var(--line);
+  border-radius: 0;
+  padding: 12px 16px;
+  tab-size: 4;
+}
+.serviceLogLevel {
+  --log-level-color: var(--accent);
+  --log-level-bg: var(--bg-tonal);
+  border-radius: 3px;
+  background: var(--log-level-bg);
+  box-shadow: 0 0 0 2px var(--log-level-bg);
+  color: var(--log-level-color);
+  font-weight: 650;
+}
+.serviceLogLevel[data-level="WARNING"] {
+  --log-level-color: color-mix(
+    in srgb,
+    var(--status-paused) 60%,
+    var(--text-1)
+  );
+  --log-level-bg: var(--panel-warning);
+}
+.serviceLogLevel:is([data-level="ERROR"], [data-level="CRITICAL"]) {
+  --log-level-color: var(--danger);
+  --log-level-bg: var(--panel-danger);
+}
+.serviceLogHint {
+  margin: 0;
+  padding: 10px 16px;
+}
+@media (max-width: 520px) {
+  .serviceLog .panelHeadingText {
+    flex-basis: calc(100% - 56px);
+  }
+}

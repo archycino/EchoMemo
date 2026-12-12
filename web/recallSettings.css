@@ -1,0 +1,82 @@
+.recallSettings fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  border: 0;
+  padding: 0;
+  margin: 20px 0;
+}
+.recallSettings fieldset label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.recallSettings fieldset input {
+  min-width: 0;
+  background: var(--bg-paper);
+  color: inherit;
+  border: 1px solid var(--panel-edge);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.vectorActions,
+.vectorConsent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 16px 0;
+}
+.vectorConsent {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.vectorConsent input {
+  margin-right: 8px;
+}
+@media (max-width: 720px) {
+  .recallSettings fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.readingPaths.recallSettings {
+  padding-bottom: 8px;
+}
+.recallSettings .pathRow b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recallSettings .pathRow b svg,
+.vectorPermission svg {
+  color: var(--accent);
+}
+.vectorSection {
+  margin-top: 14px;
+  padding: 0 18px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-surface);
+}
+.vectorFacts {
+  margin: 0 0 12px;
+}
+.vectorPermission {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--panel-warning);
+}
+.vectorPermission h3 {
+  margin: 0;
+}
+.vectorPermission .vectorConsent {
+  margin: 10px 0 0;
+  font-weight: 600;
+}
+.vectorConfig > .panelDisclosureBody {
+  padding-bottom: 0;
+}
+.vectorConfig .vectorActions {
+  justify-content: flex-end;
+}

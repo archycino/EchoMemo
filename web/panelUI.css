@@ -1,0 +1,398 @@
+:root {
+  --panel-edge: color-mix(in srgb, var(--text-1) 19%, transparent);
+  --panel-surface: color-mix(in srgb, var(--bg-paper) 58%, var(--bg-rail));
+  --panel-warning: color-mix(
+    in srgb,
+    var(--status-paused) 11%,
+    var(--bg-paper)
+  );
+  --panel-danger: color-mix(in srgb, var(--danger) 9%, var(--bg-paper));
+  --panel-gutter: clamp(16px, 4vw, 40px);
+}
+.panelHeading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-block-end: 22px;
+}
+.panelHeadingIcon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--bg-tonal);
+  color: var(--accent);
+}
+.panelHeadingIcon svg {
+  width: 20px;
+  height: 20px;
+}
+.panelHeadingText {
+  min-width: 0;
+  flex: 1;
+}
+.panelHeading .panelHeadingText h2 {
+  margin: 0;
+  font-size: clamp(21px, 2.2vw, 27px);
+  font-weight: 680;
+  line-height: 1.28;
+}
+.panelHeading .panelHeadingText p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.panelActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panelState {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  margin-block: 12px;
+  background: var(--panel-surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+.panelState[role="alert"] {
+  background: var(--panel-danger);
+  border-color: color-mix(in srgb, var(--danger) 25%, var(--line));
+}
+.panelState[role="alert"] .panelHeadingIcon {
+  background: var(--panel-danger);
+  color: var(--danger);
+}
+.panelStateDetail {
+  margin-top: 3px;
+  color: var(--text-2);
+}
+.panelStateDetail button {
+  margin-top: 8px;
+}
+.panelState[data-loading="true"] svg {
+  animation: panel-spin 1s linear infinite;
+}
+@keyframes panel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .panelState[data-loading="true"] svg {
+    animation: none;
+  }
+}
+:is(button, a).panelButton {
+  min-height: 36px;
+  border: 1px solid var(--panel-edge);
+  background: var(--bg-paper);
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+button.panelButton:disabled,
+button.panelDanger:disabled {
+  opacity: 0.5;
+}
+button.panelDanger {
+  border: 1px solid color-mix(in srgb, var(--danger) 42%, transparent);
+  color: var(--danger);
+  font-weight: 650;
+  background: var(--panel-danger);
+}
+button.panelDanger:enabled:hover {
+  background: color-mix(in srgb, var(--danger) 17%, var(--bg-paper));
+}
+button.dangerAction {
+  color: var(--bg-paper);
+  background: var(--danger);
+  font-weight: 650;
+  padding-inline: 17px;
+}
+button.dangerAction:enabled:hover {
+  background: var(--danger);
+  filter: brightness(0.92);
+}
+.panelPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: var(--bg-subtle);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 550;
+}
+.panelPill[data-tone="active"] {
+  background: var(--bg-tonal);
+  color: var(--accent);
+}
+.panelPill[data-tone="warning"] {
+  background: var(--panel-warning);
+  color: var(--text-1);
+}
+.panelDisclosure {
+  border-top: 1px solid var(--line);
+}
+.panelDisclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 4px;
+  border-radius: 6px;
+  list-style: none;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.panelDisclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.panelDisclosure > summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+  margin: 0 3px 0 2px;
+  flex: none;
+  color: var(--text-2);
+}
+.panelDisclosure[open] > summary::before {
+  transform: rotate(135deg);
+}
+.panelDisclosure[open] > summary {
+  color: var(--accent);
+}
+.panelDisclosure > summary:hover {
+  background: var(--panel-surface);
+}
+.panelDisclosureBody {
+  min-width: 0;
+  padding: 6px 0 14px;
+}
+.panelCode {
+  overflow: auto;
+  max-height: 48vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-rail);
+  padding: 14px;
+  border-radius: 9px;
+  font:
+    13px/1.65 "Cascadia Code",
+    Consolas,
+    monospace;
+}
+.panelFacts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 5px 14px;
+  font-size: 13px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.panelFacts dt {
+  color: var(--text-2);
+}
+.panelFacts dd {
+  margin: 0;
+}
+.panelContext {
+  width: min(calc(100% - 48px), 1160px);
+  margin: 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-block: 10px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+.panelContextTitle {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-1);
+}
+.panelLoading {
+  width: min(calc(100% - 2 * var(--panel-gutter)), 1080px);
+  margin: 0 auto;
+}
+.guidePane:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.panelContext .sharingRole {
+  margin: 0;
+  justify-content: flex-end;
+}
+.panelNotice {
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--bg-tonal);
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+.panelNotice[role="alert"] {
+  background: var(--panel-danger);
+  color: var(--danger);
+}
+.panelToast {
+  position: fixed;
+  z-index: 5;
+  top: calc(66px + env(safe-area-inset-top));
+  inset-inline: 12px;
+  width: max-content;
+  max-width: min(620px, calc(100% - 24px));
+  box-sizing: border-box;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 12px;
+  background: var(--bg-tonal);
+  color: var(--accent);
+  box-shadow: 0 6px 22px #0002;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.panelToast[data-tone="error"] {
+  background: var(--panel-danger);
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  color: var(--danger);
+}
+.panelToast > button {
+  flex: none;
+  padding: 6px;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .panelToast {
+    animation: panel-toast-in 150ms ease-out both;
+  }
+  @keyframes panel-toast-in {
+    from {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+}
+.panelSubmit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.panelConfirm {
+  width: min(520px, 94vw);
+  max-height: 88dvh;
+}
+.panelConfirmBody {
+  margin-block: 10px 16px;
+}
+.panelConfirmBody > p {
+  margin-block: 8px;
+}
+.shareImpact {
+  margin-block: 14px;
+}
+.shareImpact h3 {
+  margin-bottom: 6px;
+  font-weight: 650;
+}
+.shareImpact li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.shareImpact .panelPill {
+  flex: none;
+}
+.panelSearch {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  gap: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 9px;
+  color: var(--text-2);
+  background: var(--bg-paper);
+}
+.panelSearch:focus-within {
+  outline: 2px solid var(--accent);
+}
+.panelSearch input[type="search"] {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--text-1);
+  outline: none;
+}
+.panelSearch input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.panelSearch > button[type="button"] {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 3px;
+  flex: none;
+}
+.panelSearch > button svg {
+  width: 14px;
+  height: 14px;
+}
+.panelPagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block: 12px;
+}
+@media (max-width: 620px) {
+  .panelHeading {
+    flex-wrap: wrap;
+  }
+  .panelHeading .panelActions {
+    flex-basis: 100%;
+  }
+  .panelContextTitle {
+    display: none;
+  }
+  .panelContext {
+    width: calc(100% - 24px);
+  }
+  .panelContext .sharingRole {
+    justify-content: flex-start;
+  }
+}

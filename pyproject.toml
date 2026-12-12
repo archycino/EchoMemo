@@ -1,0 +1,53 @@
+[project]
+name = "echomemo"
+version = "0.5.6"
+description = "Local Markdown memory engine"
+readme = "README.md"
+authors = [{name = "ArchyCino"}]
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "anyio>=4,<5",
+    "fastapi",
+    "httpx>=0.29,<1",
+    "jieba",
+    "mcp>=2.3,<3",
+    "pydantic>=2,<3",
+    "ruamel.yaml",
+    "tomlkit>=0.13,<1",
+    "tzdata",
+    "uvicorn",
+    "watchdog",
+]
+
+[project.urls]
+Repository = "https://github.com/archycino/echomemo"
+
+[project.scripts]
+echomemo = "echomemo.cli:main"
+
+[project.gui-scripts]
+echomemo-text = "echomemo.text_window:main"
+echomemo-panel = "echomemo.launcher:gui_main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.data-files]
+"share/echomemo/examples" = ["examples/north.md", "examples/south.md", "examples/recall-guide.md"]
+"share/echomemo" = ["config.example.toml", "modules.toml"]
+"share/echomemo/skills/echomemo-dreaming" = ["skills/echomemo-dreaming/SKILL.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+echomemo = ["dreaming.md", "static/*", "static/assets/*"]

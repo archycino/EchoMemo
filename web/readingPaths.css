@@ -1,0 +1,82 @@
+.readingPaths {
+  max-width: 1080px;
+  margin: auto;
+  padding: 24px clamp(18px, 4vw, 48px) 56px;
+  overflow-wrap: anywhere;
+}
+.pathRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.readingPaths p {
+  color: var(--text-2);
+  margin: 6px 0;
+}
+.readingPaths h3 {
+  margin-top: 26px;
+  font-weight: 650;
+}
+.pathBox {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 22px 0 10px;
+  padding: 0 20px;
+}
+.pathRow {
+  padding: 18px 0;
+  justify-content: space-between;
+}
+.pathRow + .pathRow,
+.pathData {
+  border-top: 1px solid var(--line);
+}
+.pathRow > div {
+  flex: 1 1 270px;
+}
+.pathRow p {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.pathRow label {
+  font-weight: 600;
+}
+.pathRow select {
+  background: var(--bg-paper);
+  border: 1px solid var(--panel-edge);
+  border-radius: 9px;
+  padding: 8px 12px;
+  color: inherit;
+}
+.pathRow select {
+  width: 208px;
+  max-width: 100%;
+}
+.pathRow .pathSwitch {
+  width: 46px;
+  height: 26px;
+  border-radius: 20px;
+  padding: 3px;
+  background: var(--text-3);
+  justify-content: flex-start;
+}
+.pathRow .pathSwitch[aria-checked="true"] {
+  background: var(--accent);
+  justify-content: flex-end;
+}
+.pathSwitch i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-paper);
+}
+.pathData {
+  margin-top: 24px;
+}
+.readingPaths p[role="alert"] {
+  color: var(--danger);
+}
+.recallTabs.settingsTabs {
+  flex-wrap: wrap;
+}

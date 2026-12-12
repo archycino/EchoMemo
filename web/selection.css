@@ -1,0 +1,349 @@
+:is(.selection, .sharingPane) {
+  --edge: color-mix(in srgb, var(--text-1) 17%, transparent);
+  --surface: color-mix(in srgb, var(--bg-paper) 55%, var(--bg-rail));
+  --warning: color-mix(in srgb, var(--danger) 7%, var(--bg-paper));
+  --warning-line: color-mix(in srgb, var(--danger) 36%, transparent);
+}
+.selection {
+  height: calc(100dvh - 56px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.settingsPage:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 56px);
+}
+.settingsPage > .settingsTabs {
+  width: min(calc(100% - 48px), 1160px);
+  flex: none;
+  margin: 0 auto;
+}
+.settingsSection {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.settingsSection .selection {
+  height: 100%;
+}
+.settingsWrap {
+  max-width: 1180px;
+  margin: auto;
+  padding: 28px clamp(16px, 4vw, 48px) 48px;
+  overflow-wrap: anywhere;
+}
+.settingsBar,
+.settingsTabs,
+.namePair,
+.selectionField,
+.selectionActions,
+.rolePicker,
+.folderButtons,
+.libraryFolder,
+.deleteLine,
+.selection strong,
+.selection h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.settingsBar,
+.selectionField,
+.libraryFolder,
+.deleteLine {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+:is(.selection, .sharingPane) button {
+  font-weight: 500;
+  min-height: 36px;
+  white-space: nowrap;
+}
+:is(.selection, .sharingPane) button:disabled {
+  opacity: 0.5;
+}
+:is(.selection, .sharingPane)
+  :is(.roleHeader, .folderButtons, .selectionActions, .sharing, dialog footer)
+  button:not(.primary, .dangerAction) {
+  border: 1px solid var(--edge);
+  background: var(--bg-paper);
+}
+:is(.selection, .sharingPane)
+  :is(.roleHeader, .folderButtons, .selectionActions, .sharing, dialog footer)
+  button:not(.primary, .dangerAction):enabled:hover {
+  background: var(--bg-subtle);
+  border-color: var(--text-3);
+}
+.rolePicker {
+  max-width: 100%;
+  position: relative;
+  gap: 12px;
+}
+.rolePicker > .roleAvatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 650;
+}
+.rolePicker select {
+  appearance: none;
+  min-width: 0;
+  background: var(--bg-paper);
+  font-size: 18px;
+  font-weight: 650;
+  padding: 7px 30px 7px 0;
+  text-overflow: ellipsis;
+}
+.rolePicker > svg {
+  position: absolute;
+  right: 4px;
+  pointer-events: none;
+  color: var(--text-2);
+}
+.settingsTabs {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 24px;
+  gap: 22px;
+}
+.settingsTabs button {
+  padding: 12px 4px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--text-2);
+  font-size: 15px;
+}
+.settingsTabs [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 650;
+}
+.roleSettings .newRole > p,
+.selectionField small,
+.libraryFolder code {
+  color: var(--text-2);
+}
+.selection h2 {
+  font-size: 17px;
+  font-weight: 650;
+  margin: 0 0 18px;
+}
+.selection h2 svg,
+.libraryFolder svg {
+  color: var(--accent);
+}
+.selection form,
+.roleSettings,
+.libraryFolder,
+.deleteLine {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.roleSettings {
+  padding: 20px clamp(16px, 3vw, 26px);
+}
+.roleSettings form {
+  margin-top: 20px;
+  border: 0;
+}
+.roleSettings .selectionActions {
+  margin-top: 16px;
+  padding-bottom: 0;
+}
+.roleSettings .newRole {
+  width: min(480px, 74vw);
+  margin-top: 0;
+}
+.roleSettings h3 {
+  font-size: 16px;
+  font-weight: 650;
+}
+.roleGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 26px;
+  gap: 30px;
+}
+.wakeFields {
+  border-left: 1px solid var(--line);
+  padding-left: 30px;
+}
+.identityFields label,
+.confirmName {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+  margin: 14px 0;
+  font-weight: 550;
+}
+.namePair {
+  align-items: flex-start;
+  gap: 16px;
+}
+.namePair label {
+  margin: 0;
+}
+:is(.selection, .sharingPane)
+  :is(
+    input:not([type="checkbox"], [type="search"]),
+    textarea,
+    .sharing select
+  ) {
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  font-weight: 400;
+}
+.identityFields input,
+.openingFields textarea {
+  width: 100%;
+}
+.openingFields textarea {
+  resize: vertical;
+  min-height: 88px;
+}
+#wake-opening-help {
+  display: block;
+  margin-top: 4px;
+}
+#wake-opening-help code {
+  white-space: nowrap;
+}
+.selectionField {
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.wakeFields h2 + .selectionField {
+  border-top: 0;
+  padding-top: 0;
+}
+.selectionField label {
+  font-weight: 550;
+}
+.selectionField small {
+  margin-top: 4px;
+}
+.selectionField input {
+  width: 84px;
+  text-align: right;
+  margin-right: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.selectionActions {
+  padding: 16px 0;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+}
+.roleGrid + .selectionActions {
+  padding: 16px 26px;
+}
+.libraryFolder,
+.deleteLine {
+  padding: 18px 24px;
+  margin-top: 18px;
+  gap: 16px;
+}
+.libraryFolder code {
+  display: block;
+  user-select: all;
+  font-size: 13px;
+  margin-top: 6px;
+}
+.folderButtons {
+  flex-wrap: wrap;
+}
+.deleteLine,
+.deleteWarning {
+  background: var(--warning);
+  border: 1px solid var(--warning-line);
+}
+.deleteLine strong,
+.deleteWarning strong,
+.deleteWarning h2 {
+  color: var(--danger);
+}
+.deleteLine small {
+  margin-top: 5px;
+}
+.selection dialog:has(.deleteWarning) {
+  width: 510px;
+  padding: 24px;
+  border: 1px solid var(--warning-line);
+  border-top: 5px solid var(--danger);
+}
+.deleteWarning {
+  padding: 18px;
+  border-radius: 12px;
+}
+.deleteWarning h2 {
+  margin: 12px 0 8px;
+  font-size: 20px;
+}
+.deleteWarning p {
+  margin: 0;
+}
+.confirmName {
+  margin: 18px 0 24px;
+}
+.confirmName input:focus-visible {
+  outline-color: var(--danger);
+}
+@media (max-width: 900px) {
+  .roleGrid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 20px;
+  }
+  .wakeFields {
+    border: 0;
+    padding: 0;
+  }
+  .roleGrid + .selectionActions {
+    padding: 14px 20px;
+  }
+}
+@media (max-width: 600px) {
+  .namePair {
+    display: block;
+  }
+  .namePair label + label {
+    margin-top: 12px;
+  }
+  .settingsTabs {
+    gap: 12px;
+  }
+  .settingsPage > .settingsTabs.settingsNav {
+    width: calc(100% - 32px);
+    column-gap: clamp(8px, 3vw, 16px);
+    row-gap: 0;
+  }
+  .settingsNav button {
+    font-size: 14px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 375px) {
+  .settingsNav button {
+    padding-inline: 3px;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .settingsNav button svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+:is(.settingsWrap, .roleSettings, .sharing) > .panelNotice {
+  margin: 12px 0;
+}

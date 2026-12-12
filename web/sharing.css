@@ -1,0 +1,424 @@
+.sharing fieldset {
+  min-width: 0;
+}
+.sharing fieldset:disabled {
+  opacity: 0.72;
+}
+.shareTools,
+.shareModes,
+.chips,
+.checkLine,
+.publicChoice,
+.shareSearch,
+.sharing h3,
+.sharing td b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.shareTools,
+.chips,
+.shareModes {
+  flex-wrap: wrap;
+}
+.sharing h3 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0 0 16px;
+}
+.sharing h3 svg {
+  color: var(--accent);
+}
+.shareModes {
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--bg-rail);
+  width: fit-content;
+}
+.sharingPane .sharing .shareModes button:not(.primary) {
+  border: 1px solid transparent;
+  padding: 6px 14px;
+  background: transparent;
+  color: var(--text-2);
+}
+.sharingPane .sharing .shareModes button[aria-pressed="true"]:not(.primary),
+.sharingPane .sharing .chips button[aria-pressed="true"]:not(.primary) {
+  background: var(--bg-paper);
+  color: var(--accent);
+  border-color: var(--line);
+  font-weight: 600;
+  box-shadow: 0 1px 3px #0000000c;
+}
+.modeCount,
+.scopeTag {
+  display: inline-block;
+  background: var(--bg-tonal);
+  color: var(--accent);
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 20px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.shareModes [aria-pressed="false"] .modeCount {
+  background: var(--bg-subtle);
+  color: var(--text-2);
+}
+.ledgerBox,
+.shareColumns > section,
+.impact,
+.shareReview {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+.ledgerBox {
+  margin: 18px 0 12px;
+  overflow: hidden;
+}
+.ledgerTools {
+  padding: 17px 20px;
+  gap: 12px;
+}
+.shareSearch {
+  flex: 1 1 200px;
+  max-width: 390px;
+}
+.sharingPane .sharing button.revokeBatch:not(.primary) {
+  color: var(--danger);
+  border-color: var(--warning-line);
+  background: var(--warning);
+  font-weight: 600;
+}
+.sharingPane .sharing button.revokeBatch:disabled {
+  opacity: 0.75;
+}
+.sharingPane
+  .sharing
+  button:is(.revokeOne, .revokeBatch):enabled:hover:not(
+    .primary,
+    .dangerAction
+  ) {
+  color: var(--bg-paper);
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.shareScroll {
+  overflow: auto;
+  max-height: 48vh;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.shareScroll.ledger {
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  max-height: 50vh;
+}
+.sharing table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.sharing th,
+.sharing td {
+  padding: 14px 16px;
+  vertical-align: middle;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: normal;
+}
+.sharing tr:last-child td {
+  border-bottom: 0;
+}
+.sharing th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-rail);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-2);
+  white-space: nowrap;
+  padding-block: 11px;
+}
+.sharing :is(th, td):first-child:has(input) {
+  width: 44px;
+  padding-right: 2px;
+}
+.ledger :is(th, td):last-child {
+  text-align: right;
+}
+.ledger td .shareTools {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.ledger td b {
+  font-weight: 600;
+}
+.ledger td small {
+  margin-top: 3px;
+}
+.sharing td button {
+  padding: 5px 9px;
+  font-size: 13px;
+  min-height: 32px;
+  gap: 5px;
+}
+.sharing td button svg {
+  width: 15px;
+  height: 15px;
+}
+.sharing td .revokeOne {
+  color: var(--danger);
+}
+.sharing .clip {
+  max-width: 180px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.sharing tbody tr:hover,
+.scopeDetail {
+  background: var(--surface);
+}
+.sharing tr[data-picked="true"] {
+  background: var(--bg-tonal);
+}
+.ledger .scopeDetail td {
+  text-align: left;
+  padding: 16px 32px;
+}
+.scopeDetail p,
+.impact p {
+  margin: 5px 0;
+  color: var(--text-2);
+}
+.shareColumns {
+  display: grid;
+  grid-template-columns: minmax(230px, 30%) minmax(0, 1fr);
+  gap: 18px;
+  margin: 18px 0;
+}
+.shareColumns > section {
+  min-width: 0;
+  padding: 22px;
+}
+.shareColumns .shareTools {
+  margin: 16px 0;
+}
+.shareColumns p,
+.shareReview > p {
+  color: var(--text-2);
+  margin: 14px 0;
+  line-height: 1.8;
+}
+.publicChoice,
+.checkLine {
+  padding: 10px;
+  border-radius: 9px;
+}
+.publicChoice {
+  border: 1px solid var(--edge);
+  font-weight: 600;
+}
+.publicChoice:has(:checked),
+.peopleList label:has(:checked) {
+  background: var(--bg-tonal);
+  color: var(--accent);
+}
+.peopleList {
+  border-top: 1px solid var(--line);
+  max-height: 42vh;
+  overflow: auto;
+  padding-top: 6px;
+}
+.peopleList label:hover,
+.publicChoice:hover {
+  background: var(--bg-rail);
+}
+.sharing label,
+.sharing input[type="checkbox"],
+.shareColumns tbody tr,
+.sharing summary {
+  cursor: pointer;
+}
+.sharing input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: middle;
+}
+.shareEmpty,
+.reviewBox {
+  padding: 24px;
+  background: var(--surface);
+  border-radius: 12px;
+  margin: 16px 0;
+  color: var(--text-2);
+}
+.ledgerBox .shareEmpty {
+  margin: 0;
+  padding: 48px 20px;
+  text-align: center;
+  background: none;
+}
+.shareReview {
+  padding: 24px;
+  margin: 18px 0;
+}
+.impact {
+  padding: 16px 20px;
+  margin: 18px 0;
+}
+.sharing summary {
+  color: var(--accent);
+  padding: 9px 0;
+}
+.sharing pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 42vh;
+  background: var(--bg-rail);
+  padding: 16px;
+  border-radius: 9px;
+}
+.sharing .selectionActions {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-paper);
+  padding: 14px 0;
+}
+@media (max-width: 760px) {
+  .shareColumns {
+    grid-template-columns: 1fr;
+  }
+  .shareColumns > section,
+  .shareReview {
+    padding: 16px;
+  }
+  .ledgerTools {
+    padding: 12px;
+  }
+  .shareSearch {
+    max-width: none;
+  }
+}
+.scopeList {
+  max-height: 21rem;
+  overflow: auto;
+  margin: 4px 0;
+}
+.scopeLine {
+  display: grid;
+  grid-template-columns: 4.6rem 5.6rem minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 14px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.scopeLine:last-child {
+  border-bottom: none;
+}
+.scopeLine.omitted {
+  background: var(--warning);
+  border-radius: 8px;
+}
+.scopeState,
+.kindBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 550;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.scopeState {
+  color: var(--accent);
+}
+.scopeName {
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.kindBadge {
+  justify-self: start;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--bg-rail);
+  color: var(--text-2);
+  vertical-align: middle;
+  line-height: 1.5;
+}
+.kindBadge svg,
+.scopeState svg {
+  width: 15px;
+  height: 15px;
+}
+.kindBadge.topicKind {
+  background: var(--bg-tonal);
+  color: var(--accent);
+}
+.sharing :is(td, summary, p) > .kindBadge {
+  margin-right: 6px;
+}
+.sharing .omitted :is(.scopeState, .kindBadge, .scopeName),
+.excludedSummary,
+.sharingPane .sharing .shareModes button.excludeMode:not(.primary),
+.publicPlan .peopleList label:has(:checked),
+.publicPlan section:first-child > .checkLine {
+  color: var(--danger);
+}
+.omitted .kindBadge {
+  background: var(--bg-paper);
+}
+.sharing
+  :is(.publicPlan .peopleList, .excluding section:last-child)
+  input[type="checkbox"] {
+  accent-color: var(--danger);
+}
+.sharingPane
+  .sharing
+  .shareModes
+  button.excludeMode[aria-pressed="true"]:not(.primary),
+.sharingPane
+  .sharing
+  .excluding
+  .chips
+  button[aria-pressed="true"]:not(.primary),
+.sharing .excluding tr[data-picked="true"],
+.publicPlan .peopleList label:has(:checked) {
+  background: var(--warning);
+  border-color: var(--warning-line);
+  color: var(--danger);
+}
+@media (max-width: 600px) {
+  .scopeLine {
+    grid-template-columns: 3.6rem 4.6rem minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 8px 4px;
+  }
+}
+.shareReviewTitle {
+  font-size: 19px;
+  font-weight: 670;
+  margin-bottom: 8px;
+}
+.shareReviewActions {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg-paper);
+}
+.shareOriginal .panelFacts {
+  padding: 12px;
+  background: var(--panel-surface);
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+.shareOriginal article {
+  padding-inline: 14px;
+}
+.ledgerBox > .panelState {
+  margin: 12px;
+}

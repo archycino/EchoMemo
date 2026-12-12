@@ -1,0 +1,16 @@
+include AGENTS.md CONTRIBUTING.md DEPLOY.md uv.lock
+recursive-include docs *.md
+include third_party/.gitattributes third_party/README.md third_party/*.LICENSE
+recursive-include third_party LICENSE.*.txt
+include scripts/build_windows_entry.ps1 scripts/windows_entry/EchoMemo.ico
+recursive-include scripts/windows_entry *.manifest
+recursive-include tests/windows *.cs
+recursive-include scripts/windows_entry *.cs
+include examples/fold/.gitattributes
+recursive-include examples/fold *.md *.json
+include examples/shawujing/README.md
+recursive-include examples/shawujing/Memory *.md
+recursive-include examples/shawujing/Vault *.md
+recursive-include scripts *.py
+recursive-include tests *.py
+include web/*.tsx web/*.ts web/*.css web/*.html web/*.json web/*.mjs web/public/*.svg

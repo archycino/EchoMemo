@@ -1,0 +1,50 @@
+# Create a role with "echomemo init --home ../EchoMemoLocal --env dev --profile example"
+# from the checkout, or save this as config.toml at the root of a role directory.
+# Memory, .data, and the optional modules.toml are located beside config.toml.
+[profile]
+# Use "profiles" for a stable role, "dev" for development, or "demo" for samples.
+environment = "dev"
+name = "example"
+
+[memory]
+timezone = "UTC"
+# Optional Obsidian notes. Relative paths resolve from the directory containing config.toml.
+# For dev and demo, create a separate directory inside the role before enabling this.
+# vault_dir = "Vault"
+# A stable role at EchoMemoLocal/profiles/<id> can use "../../Notes" for shared external notes.
+# Display order for nodes whose frontmatter includes pinned: core.
+core_order_ids = []
+top_k_active_topics = 8
+recent_window_days = 30
+max_recent_items = 8
+# Optional navigation for small libraries. Include titles of otherwise unlisted,
+# non-archived details in Boot. Full catalog browsing is available either way.
+include_detail_titles = false
+
+[persona]
+self_name = "助手"
+# 可选。不指定时，称呼由记忆提供。
+# user_label = "搭档"
+wrapper_tag = "inner_memory"
+# Optional overrides for briefing text.
+# 唤醒时将 {角色名} 和 {用户称呼} 替换为当前显示名和称呼。省略此项使用默认开场。
+# opening_note = "你是「{角色名}」。你称呼对方为「{用户称呼}」。上回说到哪儿了？"
+# overview_heading = "主题与当前态势"
+# overview_intro = "需要核对具体内容时，可以检索或按标识精读。"
+# pinned_details_heading = "常驻细则与备忘"
+# folded_topics_prefix = "其他主题"
+# recent_heading = "近期记忆"
+# glossary_heading = "词条"
+
+[server]
+host = "127.0.0.1"
+port = 9726
+
+# Optional overrides for a top-level memory folder.
+# [folders."04_Research"]
+# Only for deriving IDs of external Markdown files without an explicit ID.
+# id_prefix = "research_"
+# half_life_days = 90.0
+# recency_amplitude = 0.25
+# monthly_archive = false
+# protect_shrink = false

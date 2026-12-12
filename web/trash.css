@@ -1,0 +1,115 @@
+.trashWorkspace {
+  width: min(calc(100% - 2 * var(--panel-gutter)), 1160px);
+  margin: 0 auto;
+  padding: 24px 0 36px;
+}
+.trashPage {
+  display: grid;
+  grid-template-columns: minmax(230px, 29%) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.trashPage > section {
+  padding: 14px;
+  overflow-wrap: anywhere;
+  background: var(--panel-surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.trashSearch {
+  margin-bottom: 10px;
+}
+.trashPage .trashRow {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  padding: 10px;
+}
+.trashRow small {
+  display: block;
+  color: var(--text-2);
+}
+.trashRow[aria-pressed="true"] {
+  background: var(--bg-tonal-active);
+}
+.trashPage > .trashDetail {
+  background: var(--bg-paper);
+  padding: 20px clamp(16px, 3vw, 30px);
+}
+.trashDetailHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.trashDetailHeading h2 {
+  margin-top: 5px;
+  font-size: clamp(22px, 2.5vw, 28px);
+  font-weight: 680;
+  line-height: 1.35;
+}
+.trashDetailHeading .primary {
+  white-space: nowrap;
+}
+.trashReason {
+  padding: 10px 12px;
+  background: var(--panel-surface);
+  border-radius: 8px;
+  margin-top: 14px;
+}
+.trashReason b {
+  margin-right: 8px;
+}
+.trashDocument {
+  padding: 22px 0;
+}
+.trashDialog {
+  width: min(560px, 94vw);
+  overflow-wrap: anywhere;
+  max-height: 90vh;
+  overflow: auto;
+}
+.trashDialog h2 {
+  line-height: 1.35;
+}
+.trashDialog .panelFacts {
+  margin-block: 12px;
+}
+.trashDialog label {
+  display: grid;
+  gap: 5px;
+  margin: 14px 0;
+}
+.trashDialog input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  background: var(--bg-paper);
+}
+.trashEffects {
+  padding: 10px 14px;
+  background: var(--panel-warning);
+  border-radius: 9px;
+}
+.trashEffects h3 {
+  font-weight: 650;
+}
+.trashEffects li {
+  padding-block: 4px;
+}
+.trashEffects .panelPill {
+  margin-inline: 7px;
+}
+@media (max-width: 720px) {
+  .trashPage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .trashPage > section:first-child {
+    max-height: 36dvh;
+    overflow: auto;
+  }
+}

@@ -1,0 +1,104 @@
+[modules.general]
+label = "通用主题"
+dynamic_headings = ["当前态势", "近期动态"]
+snapshot_max_chars = 150
+topic_half_life_days = 60.0
+child_half_life_days = 0.0
+status_weights = { active = 1.0, paused = 0.45, completed = 0.15, archived = 0.10 }
+template_sections = [
+  "## 近期动态\n（最近的情况、变化，或接下来打算做的事）\n",
+  "## 主题概况\n（这个主题的背景、主要内容和整体理解）",
+]
+dream_guide = "核对新增详细记忆是否改变整体判断，并同步刷新当前态势。"
+
+[modules.persona]
+label = "自我与人格"
+dynamic_headings = ["近期成长与体悟", "当前态势"]
+snapshot_max_chars = 150
+topic_half_life_days = 365.0
+child_half_life_days = 180.0
+status_weights = { active = 1.15, paused = 0.60, completed = 0.30, archived = 0.15 }
+template_sections = [
+  "## 核心自我认知\n（对自己的基本理解，如身份、性格、表达方式和在意的事）\n",
+  "## 近期成长与体悟\n（近期经历带来的新想法、感受或变化）",
+]
+dream_guide = "核对成长经历与原有自我认识。在本轮授权内更新有依据的变化，保留仍成立的经历和判断。"
+
+[modules.rule]
+label = "原则与边界"
+dynamic_headings = ["近期补充与校准", "当前态势"]
+snapshot_max_chars = 150
+topic_half_life_days = 365.0
+child_half_life_days = 180.0
+status_weights = { active = 1.10, paused = 0.50, completed = 0.25, archived = 0.10 }
+template_sections = [
+  "## 核心原则与底线\n（需要坚持的做法、明确边界，以及适用范围或例外）\n",
+  "## 近期补充与校准\n（最近新增或调整的规则，以及背后的原因）",
+]
+dream_guide = "回看原则的原意、适用范围和反例。遵守用户明确的边界，在本轮授权内修订并说明依据。"
+
+[modules.profile]
+label = "人物与关系"
+dynamic_headings = ["近期状态与关注", "当前态势"]
+snapshot_max_chars = 160
+topic_half_life_days = 180.0
+child_half_life_days = 120.0
+status_weights = { active = 1.1, paused = 0.50, completed = 0.20, archived = 0.10 }
+template_sections = [
+  "## 近期状态与关注\n（对方近期的状态、在忙或关心的事，以及眼下需要留意的地方）\n",
+  "## 稳定偏好与相处细节\n（关系背景、长期的性格习惯、偏好和相处方式）",
+]
+dream_guide = "区分长期偏好和阶段近况。按证据更新，避免把一次经历概括成稳定偏好。"
+
+[modules.schedule]
+label = "日程与待办"
+dynamic_headings = ["进行中与近期计划", "当前待办", "当前态势"]
+snapshot_max_chars = 180
+topic_half_life_days = 21.0
+child_half_life_days = 14.0
+status_weights = { active = 1.15, paused = 0.35, completed = 0.05, archived = 0.05 }
+future_dates = true
+template_sections = [
+  "## 进行中与近期计划\n（正在推进的事、近期安排、重要时间点或提醒）\n",
+  "## 近期已完成归档\n（已经办完的事项及结果备注）",
+]
+dream_guide = "核对已完成或到期事项，保留仍待处理的日程，整个日程包办结后可调整为 completed。"
+
+[modules.project]
+label = "项目与课题"
+dynamic_headings = ["当前态势", "当前进展与计划"]
+snapshot_max_chars = 160
+topic_half_life_days = 60.0
+child_half_life_days = 60.0
+status_weights = { active = 1.05, paused = 0.45, completed = 0.15, archived = 0.10 }
+template_sections = [
+  "## 当前进展与计划\n（目前的进展、阶段目标和下一步安排）\n",
+  "## 背景与核心约定\n（项目或课题的目标、主要思路和需要守住的边界）",
+]
+dream_guide = "同步近期里程碑、目标和计划，核对项目阶段与生命周期状态。"
+
+[modules.domain]
+label = "知识与经验"
+dynamic_headings = ["核心判断与近期变动", "当前态势"]
+snapshot_max_chars = 150
+topic_half_life_days = 120.0
+child_half_life_days = 90.0
+status_weights = { active = 1.0, paused = 0.50, completed = 0.25, archived = 0.15 }
+template_sections = [
+  "## 核心判断与近期变动\n（这方面目前最核心的认识，以及最近新学到或调整的地方）\n",
+  "## 常用方法与注意事项\n（可复用的做法、常见坑和适用条件）",
+]
+dream_guide = "检查近期经历是否形成可独立复用的经验，并同步本主题的核心判断。"
+
+[modules.timeline]
+label = "时间线与大事记"
+dynamic_headings = ["近期阶段节点", "当前态势"]
+snapshot_max_chars = 150
+topic_half_life_days = 90.0
+child_half_life_days = 0.0
+status_weights = { active = 0.95, paused = 0.45, completed = 0.20, archived = 0.10 }
+template_sections = [
+  "## 近期阶段节点\n（最近的重要事件、日期和影响）\n",
+  "## 阶段演进脉络\n（按时间或阶段梳理事情的发展经过与转折）",
+]
+dream_guide = "将重要关系里程碑或方向转折补入阶段脉络。"

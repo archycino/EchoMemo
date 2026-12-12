@@ -1,0 +1,322 @@
+.wake {
+  margin-top: 24px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 0 clamp(16px, 3vw, 26px);
+}
+.wakeTop {
+  padding: 20px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.wakeLine,
+.wakeLegend,
+.wakeBar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wakePreviewTitle h2 {
+  font-size: 21px;
+  margin-bottom: 2px;
+}
+.wakePreviewTitle .grow {
+  min-width: 185px;
+}
+.wakePreviewTitle small {
+  display: block;
+}
+.wakeTop .panelState {
+  margin-block: 14px 4px;
+}
+.wakeLine + .wakeLine {
+  margin-top: 18px;
+  color: var(--text-2);
+}
+.wakeLine strong {
+  font-size: 17px;
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.wakeLine input {
+  width: 94px;
+  background: var(--bg-rail);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 3px 7px;
+  color: var(--text-1);
+}
+.wakeBar {
+  gap: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  margin: 16px 0 6px;
+  flex-wrap: nowrap;
+}
+.wake .wakeBar button {
+  padding: 0;
+  height: 10px;
+  min-height: 0;
+  border-radius: 0;
+}
+.wakeBar button:hover {
+  filter: brightness(1.18);
+}
+.wakeLegend {
+  gap: 2px;
+  margin-left: -9px;
+}
+.wakeLegend button {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+.wakeLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.wakeSections {
+  max-height: min(60dvh, 600px);
+  overflow: auto;
+  scroll-padding-top: 8px;
+}
+.wakeSections section {
+  padding: 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.wakeSections section:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.wakeSections h3 {
+  font-weight: 650;
+}
+.wakeSections h3 i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.wakeSections article {
+  font-size: 14px;
+  padding-left: 17px;
+}
+.recallPage {
+  height: calc(100dvh - 56px);
+  display: flex;
+  flex-direction: column;
+}
+.recallPage .selection {
+  height: auto;
+  overflow: visible;
+}
+.recallPage .settingsWrap {
+  padding-top: 18px;
+}
+.recallTabs.settingsTabs {
+  margin: 0 auto;
+  width: min(calc(100% - 48px), 1160px);
+  padding-top: 8px;
+  flex: none;
+}
+.budgetScale {
+  position: relative;
+  margin: 16px 0 6px;
+}
+.budgetScale .wakeBar {
+  margin: 0;
+  background: var(--bg-subtle);
+}
+.excess {
+  position: absolute;
+  inset: 0 0 0 auto;
+  border-left: 2px solid var(--danger);
+  background: repeating-linear-gradient(
+    120deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--danger) 68%, var(--bg-paper)) 4px 7px
+  );
+  pointer-events: none;
+  border-radius: 0 6px 6px 0;
+}
+.wakeLine .overBudget {
+  color: var(--danger);
+}
+.wakeLine .balance {
+  color: var(--accent);
+}
+.recallPage summary:not(.panelDisclosure > summary) {
+  cursor: pointer;
+  color: var(--text-2);
+  padding: 8px 0;
+}
+.wakeRules {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.wakeRules[open] {
+  width: 100%;
+  margin-left: 9px;
+  color: var(--text-2);
+}
+.wakeRules p {
+  margin-bottom: 6px;
+}
+.recallConfigPane,
+.trialPane {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.trial {
+  max-width: 960px;
+  margin: auto;
+  padding: 22px clamp(16px, 4vw, 48px) 60px;
+  overflow-wrap: anywhere;
+}
+.trial form {
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-surface);
+  padding: 16px clamp(12px, 3vw, 24px) 6px;
+}
+.trial .trialMethod {
+  max-width: 320px;
+  margin-bottom: 12px;
+}
+.trial label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.trial :is(input:not([type="checkbox"], [type="search"]), textarea, select) {
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  background: var(--bg-paper);
+  padding: 8px 12px;
+  color: var(--text-1);
+  font-size: 14px;
+  min-width: 0;
+}
+.trialQuery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 10px;
+}
+.trialQuery .panelSearch {
+  flex: 1 1 220px;
+}
+.trialControls {
+  margin-top: 0;
+}
+.trialTopics > div {
+  max-height: 160px;
+  overflow: auto;
+}
+.trialTopics label {
+  cursor: pointer;
+}
+.trial textarea {
+  resize: vertical;
+}
+.trialRow {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 6px;
+}
+.trialRow input {
+  width: 90px;
+}
+.trialRow button {
+  margin-left: auto;
+}
+.trialGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  padding: 10px 1px;
+}
+.trial .include {
+  flex-direction: row;
+  align-items: center;
+}
+.trialGrid fieldset label {
+  flex-direction: row;
+  align-items: center;
+}
+.trial .hit .kindBadge {
+  margin-right: 4px;
+}
+.hits h2 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 18px 0 6px;
+}
+.hit {
+  display: flex;
+  gap: 14px;
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+.hit > div {
+  flex: 1;
+  min-width: 0;
+}
+.hit > small {
+  font-variant-numeric: tabular-nums;
+}
+.trial p,
+.trial details > div {
+  margin: 7px 0;
+  color: var(--text-2);
+}
+.trial pre {
+  white-space: pre-wrap;
+  background: var(--bg-rail);
+  padding: 16px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.rankSummary,
+.reasons {
+  font-size: 14px;
+}
+.trial .reasons {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.reasons summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.trial .reasons .scoreLine {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.scoreLine > b {
+  min-width: 100px;
+  color: var(--text-1);
+}
+.scoreLine > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-variant-numeric: tabular-nums;
+}
+.scoreLine > span > span {
+  color: var(--accent);
+  font-weight: 600;
+}
+.scoreLine > span > .neutral {
+  color: var(--text-2);
+  font-weight: 400;
+}

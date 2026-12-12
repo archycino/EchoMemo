@@ -1,0 +1,130 @@
+.dreamGuide {
+  width: min(calc(100% - 2 * var(--panel-gutter)), 1160px);
+  margin: 0 auto;
+  padding: 22px 0;
+  display: flex;
+  min-height: 420px;
+  flex-direction: column;
+  gap: 14px;
+}
+.dreamGuide .panelHeading {
+  margin-bottom: 3px;
+}
+.guideBar,
+.guideBar > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.guideBar {
+  justify-content: space-between;
+}
+.guideBar .segments button {
+  padding: 7px 12px;
+}
+.guideBar .segments button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.guideCompareBar {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel-surface);
+}
+.guideCompareBar select {
+  max-width: 100%;
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--bg-paper);
+}
+.guideDocument,
+.guideEditor,
+.guidePair section {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-surface);
+  min-width: 0;
+  overflow: hidden;
+}
+.guideDocument {
+  overflow: auto;
+  padding: 28px clamp(18px, 6vw, 90px);
+  flex: 1;
+}
+.guideDocument article,
+.guideDocument > .panelDisclosure {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.guideDocument > .panelDisclosure {
+  margin-top: 22px;
+}
+.guideDocument article h1 {
+  font-size: clamp(22px, 3vw, 30px);
+}
+.guideEditor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.guideEditor h3,
+.guidePair h3 {
+  background: var(--bg-tonal);
+  padding: 9px 15px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.guideEditor h3 small {
+  margin-left: auto;
+}
+.guideEditor textarea {
+  display: block;
+  width: 100%;
+  flex: 1;
+  min-height: 230px;
+  padding: 16px;
+  resize: none;
+  background: var(--bg-paper);
+  font:
+    14px/1.75 "Cascadia Code",
+    Consolas,
+    "Microsoft YaHei",
+    monospace;
+}
+.guidePair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 1;
+  min-height: 230px;
+  overflow: auto;
+  gap: 14px;
+}
+.guidePair section {
+  overflow: auto;
+}
+.guideCompareText,
+.guidePair .panelDisclosure {
+  margin: 12px 16px;
+}
+.guideCompareText article {
+  font-size: 14px;
+}
+.dreamGuide > footer {
+  color: var(--text-2);
+  font-size: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+@media (max-width: 720px) {
+  .guidePane:not([hidden]) {
+    min-height: 570px;
+  }
+  .guidePair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guidePair section {
+    max-height: 340px;
+  }
+}

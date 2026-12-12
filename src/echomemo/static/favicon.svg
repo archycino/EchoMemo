@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="EchoMemo">
+  <defs>
+    <linearGradient id="outer" x1="210" y1="56" x2="46" y2="200" gradientUnits="userSpaceOnUse">
+      <stop id="outer-start" offset="0%" stop-color="#191E3D"/>
+      <stop id="outer-middle" offset="60%" stop-color="#333D73" stop-opacity="0.90"/>
+      <stop id="outer-end" offset="100%" stop-color="#5B64A6" stop-opacity="0.62"/>
+    </linearGradient>
+    <linearGradient id="middle" x1="206" y1="62" x2="66" y2="186" gradientUnits="userSpaceOnUse">
+      <stop id="middle-start" offset="0%" stop-color="#3B86A3" stop-opacity="0.96"/>
+      <stop id="middle-end" offset="100%" stop-color="#5B64A6" stop-opacity="0.58"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="236" height="236" rx="53" fill="#F1F3FA"/>
+  <circle id="inner-ring" cx="156.26" cy="108.21" r="39" stroke="#5B64A6" stroke-opacity="0.70" stroke-width="10.5"/>
+  <circle cx="142.74" cy="117.68" r="62" stroke="url(#middle)" stroke-width="13.5"/>
+  <circle cx="128" cy="128" r="86" stroke="url(#outer)" stroke-width="16.5"/>
+</svg>
