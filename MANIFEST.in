@@ -1,5 +1,11 @@
 include AGENTS.md DEPLOY.md uv.lock
 include docs/*.md
+# Public README artwork only. Keep local screenshots out of the source package.
+include docs/images/echomemo-banner.svg
+include docs/images/workbench-reading.png
+include docs/images/workbench-wake.png
+include docs/images/workbench-graph.png
+include docs/images/workbench-organize.png
 include third_party/.gitattributes third_party/README.md third_party/*.LICENSE
 recursive-include third_party LICENSE.*.txt
 include scripts/build_windows_entry.ps1 scripts/windows_entry/EchoMemo.ico

@@ -30,7 +30,7 @@ def compare(before, after):
             if ({k: v for k, v in b[page].items() if k not in delivery}
                     != {k: v for k, v in a[page].items() if k not in delivery}):
                 raise ValueError(f"{q} changed outside update delivery in {page}")
-        hits = {h["id"] for h in b["compact"]["hits"]}
+        hits = {h["node_id"] for h in b["compact"]["hits"]}
         extra = {h["id"] for h in b["compact"].get("supplements", []) if h.get("summary")}
         yield dict(id=q, added=sorted(extra), needed=sorted(extra & gold[q]),
                    preview_complete=bool(gold[q]) and gold[q] <= hits | extra,

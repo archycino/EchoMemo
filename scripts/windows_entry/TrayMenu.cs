@@ -18,15 +18,18 @@ internal sealed class TrayMenu : ContextMenuStrip
     internal readonly ToolStripMenuItem ConnectionsItem = new ToolStripMenuItem();
     private readonly ToolStripLabel state = new ToolStripLabel { TextAlign = ContentAlignment.MiddleLeft, AutoSize = false };
     private readonly ContextMenuStrip connections = new ContextMenuStrip { ShowImageMargin = false, ShowItemToolTips = true };
+    private readonly Func<Point> clickPosition;
     private readonly bool? darkOverride;
     private readonly Font emphasis;
     private MenuRenderer renderer;
     private HostRow[] rows = new HostRow[0];
     private MenuHealth health;
     private int dpi = 96;
+    private Point popupLocation;
 
-    internal TrayMenu(bool? dark = null)
+    internal TrayMenu(Func<Point> clickPosition, bool? dark = null)
     {
+        this.clickPosition = clickPosition;
         darkOverride = dark;
         emphasis = new Font(Font, FontStyle.Bold);
         OpenItem.Font = emphasis;
@@ -74,16 +77,33 @@ internal sealed class TrayMenu : ContextMenuStrip
     {
         UpdateTheme();
         StyleWindow(this);
+        // WinForms initially places the previous-sized popup, sometimes on an
+        // adjacent monitor. Measure on the clicked monitor while still hidden.
+        Point click = clickPosition();
+        Screen screen = Screen.FromPoint(click);
+        Rectangle work = screen.WorkingArea;
+        if (!screen.Equals(Screen.FromHandle(Handle)))
+            Location = work.Location;
+        int monitorDpi = GetDpiForWindow(Handle);
+        dpi = monitorDpi > 0 ? monitorDpi : 96;
+        SizeItems();
+        Size = GetPreferredSize(Size.Empty);
+        popupLocation = new Point(PlaceEdge(click.X, Width, work.Left, work.Right),
+                                  PlaceEdge(click.Y, Height, work.Top, work.Bottom));
         base.OnOpening(e);
     }
 
     protected override void OnOpened(EventArgs e)
     {
-        int monitorDpi = GetDpiForWindow(Handle);
-        dpi = monitorDpi > 0 ? monitorDpi : 96;
-        SizeItems();
-        Size = GetPreferredSize(Size.Empty);
+        // WinForms restores its initial location between Opening and Opened.
+        Location = popupLocation;
         base.OnOpened(e);
+    }
+
+    private static int PlaceEdge(int anchor, int length, int start, int end)
+    {
+        int edge = anchor - length >= start ? anchor - length : anchor;
+        return Math.Max(start, Math.Min(edge, end - length));
     }
 
     private void FitConnections()

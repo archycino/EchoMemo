@@ -99,9 +99,9 @@ def delete_role(routes, edit):
                     for path in files:
                         path.rename(staged / path.name)
                         moved.append(path)
-                    if config.environment == "profiles":
-                        ShareStore(home).forget_library(pairing_key(config, edit.library))
-                    routes.remove(edit.library)
+                    with routes.removing(edit.library):
+                        if config.environment == "profiles":
+                            ShareStore(home).forget_library(pairing_key(config, edit.library))
                 except Exception:
                     for path in reversed(moved):
                         (staged / path.name).rename(path)
@@ -123,5 +123,5 @@ def delete_role(routes, edit):
             except OSError:
                 warnings.append(f"角色已移除，请检查残留目录：{root}")
             return {"warning": " ".join(warnings)}
-        except OSError as error:
+        except (OSError, ValueError) as error:
             raise WriteError("delete_failed", f"无法完成删除，请检查文件占用和角色目录。{error}") from error

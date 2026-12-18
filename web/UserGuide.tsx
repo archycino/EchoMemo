@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Compass,
+  Download,
   FolderKanban,
   GitCompare,
   HardDrive,
@@ -363,7 +364,7 @@ export function UserGuide() {
               <div className="guideAttrBox">
                 <div className="guideAttrTitle">
                   <strong>唤醒时常驻</strong>
-                  <span>决定开新聊天时要不要自动带给助手看</span>
+                  <span>决定哪些内容随唤醒简报交给助手</span>
                 </div>
                 <div className="tierGrid">
                   <div className="tierCard">
@@ -381,7 +382,7 @@ export function UserGuide() {
                       概要
                     </b>
                     <p>
-                      每次开新聊天自动带入标题和摘要。适合经常用到、只需记住大概的长期主题或备忘。
+                      唤醒时带入标题和摘要。适合经常用到、只需记住大概的长期主题或备忘。
                     </p>
                   </div>
                   <div className="tierCard">
@@ -390,7 +391,7 @@ export function UserGuide() {
                       全文
                     </b>
                     <p>
-                      每次开新聊天把整篇正文完整带入。只留给最核心的自我介绍、相处约定或原则。
+                      唤醒时带入整篇正文。只留给最核心的自我介绍、相处约定或原则。
                     </p>
                   </div>
                 </div>
@@ -491,13 +492,12 @@ export function UserGuide() {
               <h2>唤醒与召回</h2>
             </div>
             <p className="guideIntro">
-              助手想起来分两步：聊之前自动读一眼的是<strong>唤醒</strong>
-              ，聊到具体事时自己翻库找的是<strong>召回</strong>。
+              助手开场按规则读取简报，叫作<strong>唤醒</strong>。聊到具体事时再翻库查证，叫作<strong>召回</strong>。
             </p>
 
             <div className="stageGrid">
               <div className="stageCard">
-                <strong>唤醒 · 开新聊天自动带入</strong>
+                <strong>唤醒 · 开新聊天先读简报</strong>
                 <div className="miniWakeBar" aria-hidden="true">
                   <i style={{ flex: 28, background: "var(--accent)" }} />
                   <i style={{ flex: 38, background: "var(--wake-topics)" }} />
@@ -523,7 +523,7 @@ export function UserGuide() {
                   </span>
                 </div>
                 <p>
-                  每次开启新对话，系统自动把开场白和这几块拼成“开场简报”交给助手，让它一开口就知道你是谁、最近在忙什么。
+                  聊天软件加载规则后，助手应在首次回复前调用 memory_boot。近期记忆按事件日选取，补改旧日记不会让它变成今天发生的事。看到“已有更新”时，再读后续原文。
                 </p>
               </div>
 
@@ -565,7 +565,7 @@ export function UserGuide() {
                   </span>
                 </dt>
                 <dd>
-                  按字词匹配标题、关键词、摘要和正文。完全在本地完成，不联网、不花钱，可同时查本库和别人共享给你的记忆。
+                  按字词匹配标题、关键词、摘要和正文，也能按完整词条找到对应记忆。检索在本机完成，可同时查本库和别人共享给你的记忆。
                 </dd>
               </div>
               <div className="guideCard">
@@ -576,7 +576,7 @@ export function UserGuide() {
                 <dd>
                   只记得大意时，按意思相近帮你找。仅查本库。需自备兼容 OpenAI
                   Embeddings
-                  的接口。建索引会发送本库文字，搜索会发送查询和语境提示，使用前请核对接收方和费用。
+                  的接口。授权后，后台会发送本库文字并持续补送变动，即使没有搜索也会更新。搜索还会发送查询和语境提示。启用前请核对接收方和费用。
                 </dd>
               </div>
               <div className="guideCard">
@@ -733,7 +733,7 @@ export function UserGuide() {
               <div className="guideCard">
                 <dt>共享（只读授权）</dt>
                 <dd>
-                  正式角色之间可以把整库、某些主题或单篇记忆只读分享给其他角色。对方只能查读不能修改；取消共享后，对方此前已经聊过的内容仍会留在它的历史对话里。
+                  同一数据目录下的正式角色可以只读分享整库、主题或单篇记忆。「所有人」也包括以后新增的正式角色。撤销后，对方之前读过的内容仍可能留在聊天记录里。
                 </dd>
               </div>
             </dl>
@@ -746,7 +746,7 @@ export function UserGuide() {
                   设置 → 角色与记忆库
                 </div>
                 <p>
-                  修改显示名和对你的称呼、新建或删除角色，也能一键打开本地记忆库文件夹。
+                  新建时核对角色时区和今天的日期，可选填称呼和外部笔记库。也可以接入已有库，修改显示名或打开记忆目录。
                 </p>
               </div>
               <div className="entryCard">
@@ -775,6 +775,15 @@ export function UserGuide() {
                 <p>
                   查看当前接入的聊天软件和角色。同一个连接可以供多个聊天使用。助手找不到记忆时，先双击
                   EchoMemo 图标确认后台在运行，再让聊天软件重连。
+                </p>
+              </div>
+              <div className="entryCard">
+                <div className="entryHead">
+                  <Download aria-hidden="true" />
+                  设置 → 软件更新
+                </div>
+                <p>
+                  Windows 发行包的默认后台启动时向 GitHub 检查一次正式版。看到红点可先读说明。保存各窗口的草稿，点「下载并重启」后再重连聊天软件。源码版不显示此项。
                 </p>
               </div>
               <div className="entryCard">

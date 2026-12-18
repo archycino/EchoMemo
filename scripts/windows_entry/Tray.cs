@@ -32,7 +32,7 @@ internal sealed class Tray : ApplicationContext
     private bool checkStoppedWorker;
     private bool unconfirmed;
     private int attempts;
-    private Timer retryTimer, leftClick;
+    private Timer retryTimer;
     private string runningCommand;
     private ProcessWait worker;
     private RegisteredWaitHandle workerWait;
@@ -117,8 +117,7 @@ internal sealed class Tray : ApplicationContext
         this.startup = startup;
         command = new TrayCommand(executable, config, generation);
         icon = Icon.ExtractAssociatedIcon(executable) ?? (Icon)SystemIcons.Application.Clone();
-        menu = new TrayMenu();
-        menu.Opening += delegate { CancelLeftClick(); };
+        menu = new TrayMenu(() => Cursor.Position);
         menu.Opened += delegate
         {
             menuOpened = true;
@@ -135,13 +134,12 @@ internal sealed class Tray : ApplicationContext
         };
         menu.StartupItem.Click += async delegate { await SetStartup(!startupOn); };
         menu.ExitItem.Click += async delegate { await RunCommand("stop"); };
+        // NotifyIcon owns and opens the context menu on right-click.
         notification = new NotifyIcon { Icon = icon, ContextMenuStrip = menu };
-        notification.MouseClick += QueueLeftClick;
         notification.MouseDoubleClick += async delegate(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left)
                 return;
-            CancelLeftClick();
             menu.Close();
             if (worker != null && !stopRequested)
                 await RunCommand("open");
@@ -322,35 +320,6 @@ internal sealed class Tray : ApplicationContext
         retryTimer = null;
     }
 
-    private void QueueLeftClick(object sender, MouseEventArgs e)
-    {
-        if (e.Button != MouseButtons.Left || closed || sessionEnding || leftClick != null)
-            return;
-        Point position = Cursor.Position;
-        leftClick = new Timer { Interval = SystemInformation.DoubleClickTime };
-        leftClick.Tick += delegate
-        {
-            CancelLeftClick();
-            if (menu.Visible)
-                menu.Close();
-            else if (!closed && !sessionEnding)
-            {
-                menu.Show(position);
-                SetForegroundWindow(menu.Handle);
-            }
-        };
-        leftClick.Start();
-    }
-
-    private void CancelLeftClick()
-    {
-        if (leftClick == null)
-            return;
-        leftClick.Stop();
-        leftClick.Dispose();
-        leftClick = null;
-    }
-
     private void ApplyMetadata(TraySnapshot snapshot, int version)
     {
         if (snapshot.Stopping)
@@ -497,10 +466,7 @@ internal sealed class Tray : ApplicationContext
         {
             sessionEnding = !endSession.HasValue;
             if (sessionEnding)
-            {
                 CancelRetry();
-                CancelLeftClick();
-            }
             else if (!notification.Visible && runningCommand == null)
                 await RunCommand("status");
             else
@@ -529,7 +495,6 @@ internal sealed class Tray : ApplicationContext
         {
             closed = true;
             CancelRetry();
-            CancelLeftClick();
             DetachWorker();
             stopWait.Unregister(null);
             stopSignal.Dispose();
@@ -540,9 +505,6 @@ internal sealed class Tray : ApplicationContext
         }
         base.Dispose(disposing);
     }
-
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(IntPtr window);
 
     private sealed class SessionWindow : NativeWindow
     {

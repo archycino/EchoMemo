@@ -46,10 +46,31 @@ def test_causes_are_directional_and_local_to_visible_endpoints(service):
         assert "effect" not in json.dumps(view.recall(queries=["event"]))
 
 
+def test_update_previews_stop_at_the_last_visible_version(service):
+    add(service, "original", date="2026-11-01", folder="02_Notes", topics=["public"])
+    add(service, "revision", date="2026-11-10..2026-11-12", updates=["original"], status="paused")
+    add(service, "final", date="2026-11-20", updates=["revision"])
+    for filters in (dict(date_to="2026-11-09"), dict(folder="02_Notes"), dict(topics=["public"]),
+                    dict(status=["active"])):
+        page = recall(service, "original", **filters)
+        assert page["hits"][0]["node_id"] == "original"
+        assert "supplements" not in page
+        assert "version_warnings" not in page["hits"][0]
+        assert "revision" not in str(page) and "final" not in str(page)
+
+    page = recall(service, "original", date_to="2026-11-10")
+    assert "final" not in str(page)
+    assert page["supplements"] == [
+        dict(id="revision", title="revision", status="paused", summary="summary revision",
+             date="2026-11-10..2026-11-12", links=[dict(via="original", reason="latest_update")])
+    ]
+    assert recall(service, "original")["supplements"][0]["id"] == "final"
+
+
 def test_topic_routes_are_independent_and_members_remain_navigable(service):
     add(service, "former", folder="00_Topics")
     add(service, "bridge", folder="00_Topics", succeeds_topic=["former"])
-    add(service, "current", folder="00_Topics", succeeds_topic=["bridge"])
+    add(service, "current", folder="00_Topics", succeeds_topic=["bridge"], date="2026-11-20")
     add(service, "different", updates=["bridge"])
     add(service, "member", topics=["current", "virtual"])
     page = recall(service, "former")
@@ -57,6 +78,7 @@ def test_topic_routes_are_independent_and_members_remain_navigable(service):
     assert [(r["id"], r["links"]) for r in page["supplements"]] == [
         ("current", [dict(via="former", reason="topic_successor")]),
     ]
+    assert page["supplements"][0]["date"] == "2026-11-20"
     assert service.memory_read("former")["succeeded_by_topic"][0]["id"] == "bridge"
     assert service.memory_read("current")["children"][0]["id"] == "member"
     page = recall(service, "member")

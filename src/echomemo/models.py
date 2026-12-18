@@ -10,6 +10,11 @@ Layer = Literal["L_topic", "L_detail"]
 PinMode = Literal["false", "pinned", "core"]
 
 
+def estimate_tokens(text: str) -> int:
+    """Use the workbench estimate of three UTF-8 bytes per token."""
+    return (len(text.encode("utf-8")) + 2) // 3
+
+
 def activity_date(
     anchor_date: str, updated_date: str, mtime_ns: int, *, today: date, timezone: ZoneInfo,
 ) -> date:

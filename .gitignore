@@ -1,4 +1,5 @@
 /.venv/
+/EchoMemo.exe
 
 # Local profiles and generated data. Keep user configuration outside the checkout.
 .data/

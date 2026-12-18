@@ -78,7 +78,7 @@ class _BrowseArguments(_Range):
 
 
 class _RecallArguments(_Range):
-    queries: list[_SharedReference] = Field(min_length=1, description="检索词或自然描述（至少一项），单篇取最佳匹配。")
+    queries: list[_SharedReference] = Field(min_length=1, description="检索词或自然描述（至少一项），每篇按最佳匹配计分。")
     method: Literal["keyword", "vector"] = Field(
         default="keyword",
         description="默认 keyword 按词查（本库与共享）；措辞不同需按大意找时传 vector（仅查本库）。",
@@ -122,6 +122,11 @@ class _ChangeContext(_Arguments):
     evidence: list[str] = Field(default_factory=list, max_length=64, description="可选，支撑该判断的本库证据 node_id 列表。")
 
 
+_Relation = Literal["updates", "extends", "derives", "caused_by", "succeeds_topic"]
+_TargetIDs = Annotated[list[_SharedReference], Field(min_length=1)]
+_RelationTargets = Annotated[dict[_Relation, _TargetIDs], Field(min_length=1)]
+
+
 class _WriteArguments(_Arguments):
     change: _ChangeContext | None = Field(
         None,
@@ -133,7 +138,7 @@ class _WriteArguments(_Arguments):
     folder: str | None = Field(None, description="仅 create 可用。默认 03_Journal；新建主题传 00_Topics。")
     sub_folder: str | None = Field(None, description="仅 create 且非主题目录可用；按月归档目录须匹配 YYYY-MM。")
     node_id: str | None = Field(None, description="create 时可选（省略自动生成）；编辑模式必填。")
-    title: str | None = Field(None, description="标题（create 必填）。")
+    title: str | None = Field(None, description="标题（create 必填）。编辑标题保留原文件路径。")
     content: str | None = Field(
         None,
         description="正文（create 必填且不能仅含标题；append 必填且不能是空白；update 传入则整篇替换正文，省略则仅改元数据；patch 不可传）。",
@@ -160,13 +165,21 @@ class _WriteArguments(_Arguments):
     )
     summary: str | None = Field(None, description="一句话结论与适用情境（create 必填）。")
     keywords: list[str] | None = Field(None, description="检索关键词与自然问法/别名（create 必填；编辑为整表替换）。")
-    glossary_terms: list[str] | None = Field(None, description="词条绑定列表（整表替换）。")
+    glossary_terms: list[str] | None = Field(
+        None, description="词条绑定列表（整表替换）。未归档篇目的词条会出现在简报中，按完整词条检索可找到绑定篇。",
+    )
     importance: int | None = Field(default=None, description="重要度（1–5 整数）。")
     date: str | None = Field(
         None,
         description="事件日 YYYY-MM-DD 或区间 start..end。create 省略默认今天；编辑若事件日未变请省略（updated 自动更新）。",
     )
     note_refs: list[str] | None = Field(None, description="关联外部笔记路径列表（整表替换）。")
+    add_relations: _RelationTargets | None = Field(
+        None, description='编辑时按类型补充本篇指向的目标 ID，如 {"derives":["E09"]}。保留原有关系，同类不可同时整表替换。',
+    )
+    remove_relations: _RelationTargets | None = Field(
+        None, description='编辑时仅移除指定关系，如 {"derives":["E02"]}。同一关系不可同时增删。',
+    )
     updates: list[str] | None = Field(None, description="被本篇变更的旧记忆 ID 列表（整表替换，不可指向自己）。")
     extends: list[str] | None = Field(None, description="本篇补充并存的原记忆 ID 列表（整表替换）。")
     derives: list[str] | None = Field(None, description="本篇认识所依据的材料 ID 列表（整表替换）。")

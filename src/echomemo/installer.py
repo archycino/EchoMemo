@@ -15,6 +15,8 @@ from .config import (
     bundled_path,
     nonempty_string,
     profile_config_path,
+    role_paths,
+    role_timezone,
     validate_config_location,
 )
 
@@ -54,6 +56,7 @@ def create_profile(
     home: Path, environment: str, profile: str, *,
     name: str | None = None, user_label: str | None = None, sample: str | None = None,
     server: ServerConfig | None = None, identity: str | None = None,
+    timezone: str | None = None, vault_dir: Path | None = None,
 ) -> Path:
     """Create a fresh profile and return its config path."""
     path = validate_config_location(profile_config_path(home, environment, profile))
@@ -88,6 +91,21 @@ def create_profile(
         *([f"user_label = {_toml_string(label)}"] if label != "用户" else []),
         "",
     ]
+    if timezone is not None or vault_dir is not None:
+        contents.append("[memory]")
+        if timezone is not None:
+            zone = role_timezone(timezone)
+            contents.append(f"timezone = {_toml_string(zone.key)}")
+        if vault_dir is not None:
+            # Markdown imports move from a staging area. The vault must stay put.
+            if not vault_dir.is_absolute() or environment != "profiles":
+                raise InstallError("仅正式角色可接入外部笔记库，请填写已有文件夹的完整路径。")
+            try:
+                role_paths(path.parent, environment, str(vault_dir))
+            except (OSError, ValueError) as error:
+                raise InstallError("请检查外部笔记库是否可用，并选择与角色记忆和运行数据分开的文件夹。") from error
+            contents.append(f"vault_dir = {_toml_string(str(vault_dir))}")
+        contents.append("")
     if server is not None:
         contents.extend(["[server]", f"host = {_toml_string(server.host)}", f"port = {server.port}", ""])
     parent = path.parent
@@ -116,6 +134,24 @@ def create_profile(
                 directory.rmdir()
         raise
     return path
+
+
+def publish_profile(staged: Path, target: Path) -> None:
+    """Reserve a fresh role directory and publish the configuration last."""
+    try:
+        target.mkdir()
+    except FileExistsError as error:
+        raise InstallError(f"角色目录已存在 {target}。") from error
+    try:
+        for entry in sorted(staged.iterdir(), key=lambda item: item.name == "config.toml"):
+            destination = target / entry.name
+            if destination.exists() or destination.is_symlink() or destination.is_junction():
+                raise FileExistsError(destination)
+            entry.rename(destination)
+    except OSError as error:
+        with suppress(OSError):
+            target.rmdir()
+        raise InstallError(f"角色未发布。如果 {target} 中已有文件，请先核对并移走后重试。") from error
 
 
 def _toml_string(value: str) -> str:

@@ -37,6 +37,15 @@ def test_lookup_ranges_and_virtual_navigation(tmp_path, role_config_path):
         assert first["next"] == {"scope": "self", "offset": 1}
         second = service.memory_recall(**search, **first["next"])
         assert first["hits"][0]["id"] != second["hits"][0]["id"]
+        page = compact_recall(service.memory_recall(queries=["compass"], scope="self"))
+        cards = {card["node_id"]: card for card in page["hits"]}
+        assert all("id" not in card for card in cards.values())
+        assert {key: card["date"] for key, card in cards.items() if "date" in card} == {
+            "span": "2026-03-01..2026-03-05",
+        }
+        assert {key: card["topic"] for key, card in cards.items() if "topic" in card} == {"real": True}
+        assert cards["span"]["topic_ids"] == ["real", "missing"]
+        assert page["topic_overviews"] == [dict(id="missing", is_virtual=True)]
         assert service.memory_read("span")["summary"] == ""
         assert ids() == {"real", "span", "undated", "alone"}
         assert ids(topics=["real", "missing"]) == {"span", "undated"}
@@ -91,7 +100,8 @@ def test_virtual_topic_with_detail_id_keeps_mounts_and_shared_scope(tmp_path, ro
         ]
         assert dict(id="same", child_ids=["member"]) in service.manager.audit()["virtual_topics"]
         page = compact_recall(service.memory_recall(queries=["compass"], folder="02_Notes", scope="self"))
-        assert {row["id"] for row in page["hits"]} == {"same", "member"}
+        assert {row["node_id"] for row in page["hits"]} == {"same", "member"}
+        assert all("topic" not in row for row in page["hits"])
         assert next(row for row in page["topic_overviews"] if row["id"] == "same")["is_virtual"]
 
         with service.writer.read_snapshot() as db:

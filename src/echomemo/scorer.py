@@ -295,25 +295,27 @@ class Scorer:
         self.config = indexer.config
         self.modules = indexer.modules
 
-    def _best_search(self, values: Iterable[str], candidates: set[str] | None, db: sqlite3.Connection, matches=None) -> dict[str, float]:
+    def _literal_match(self, terms, candidates, connection, explain, *, main):
         scores: dict[str, float] = {}
-        for value in sorted(values):
-            for hit in self.indexer.search(value, limit=None, allowed_ids=candidates, connection=db):
+        matches = {}
+        strict_ids = set()
+        for term in sorted(terms):
+            for hit in self.indexer.search(term, limit=None, allowed_ids=candidates, connection=connection):
+                # A lower-scoring query may still match strictly, even if a broad one wins.
+                if main and not hit.broad_match:
+                    strict_ids.add(hit.node_id)
                 if hit.query_score > scores.get(hit.node_id, -1):
                     scores[hit.node_id] = hit.query_score
-                    if matches is not None:
-                        matches[hit.node_id] = (value, hit)
-        return scores
+                    if explain:
+                        matches[hit.node_id] = (term, hit)
 
-    def _literal_match(self, terms, candidates, connection, explain, *, single_char):
-        matches = {}
-        scores = self._best_search(terms, candidates, connection, matches if explain else None)
         # FTS segmentation can hide a single character inside a longer Chinese word.
         literal = {}
-        for term in sorted(terms if single_char else ()):
+        for term in sorted(terms if main else ()):
             if not is_single_han(term):
                 continue
             for i, *positions in _single_han_matches(connection, term, candidates):
+                strict_ids.add(i)
                 weight = next(w for w, pos in zip((70, 60, 45, 20), positions, strict=True) if pos)
                 if weight > scores.get(i, 0):
                     scores[i] = weight
@@ -327,7 +329,7 @@ class Scorer:
                 i: literal[i] for i in page if i in literal
             }
 
-        return scores, describe
+        return scores, describe, strict_ids
 
     def _file_reference(self, value: str) -> str:
         path = Path(value)
@@ -360,11 +362,12 @@ class Scorer:
         context_terms = {term for value in context_hints if (term := normalize_text(value))}
         def match(terms, *, main=False):
             if content_match is not None:
-                return content_match(terms, candidates)
-            return self._literal_match(terms, candidates, connection, explain, single_char=main)
+                scores, describe = content_match(terms, candidates)
+                return scores, describe, None  # Vector search has no strict/broad distinction.
+            return self._literal_match(terms, candidates, connection, explain, main=main)
 
-        primary, describe_primary = match(primary_terms, main=True)
-        context, describe_context = match(context_terms)
+        primary, describe_primary, strict_ids = match(primary_terms, main=True)
+        context, describe_context, _ = match(context_terms)
         exact_ids = {i for i, in connection.execute(
             "SELECT node_id FROM exact_terms WHERE term IN (SELECT value FROM json_each(?))",
             (json.dumps(list(primary_terms)),))}
@@ -427,6 +430,10 @@ class Scorer:
         overviews = {}
         hits = []
         page = ordered[offset:offset + top_k]
+        if strict_ids is not None and page and not any(
+            i in strict_ids or i in exact_ids or i in bridges for i in page
+        ):
+            result["match_mode"] = "broad"
         refs = defaultdict(list)
         for i, path in connection.execute(
             "SELECT node_id,vault_rel_path FROM vault_refs WHERE node_id IN (SELECT value FROM json_each(?)) "

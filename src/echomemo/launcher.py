@@ -421,6 +421,15 @@ class _Launcher:
             self._save(replace(instance, tray=tray))
         windows_tray.launch(entry, self.path, self.directory.name, tray.generation, startup=startup)
 
+    def stop_for_update(self, primary: str, expected: WorkerProcess) -> None:
+        """Only stop the exact managed worker that accepted the user's update."""
+        with file_lock(self.commands, timeout=_WAIT):
+            instance = self._instance(primary)
+            if not instance or instance.stopping or instance.inspect()[0] != expected:
+                raise ValueError("后台已经更换，已取消切换。")
+            if not self._stop(primary):
+                raise ValueError("未能确认原后台退出，请检查运行状态。")
+
     def run(self, action: str, also: list[Path], pinned: str | None, *,
             tray_entry: Path | None = None, startup: bool = False) -> str:
         if action == "logs":

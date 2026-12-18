@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 
 from . import dreaming
+from .briefing import Briefing
 from .git_worktree import _git, independent
 from .config import is_valid_path_component
 from .evolution import EvolutionGraph
@@ -52,9 +53,10 @@ class _Node:
 class MemoryManager(TrashActions):
     """Use the writer lock for disk changes and SQLite for confirmed review state."""
 
-    def __init__(self, writer: Writer, *, review=None):
+    def __init__(self, writer: Writer, *, review=None, briefing: Briefing | None = None):
         self.review = review
         self.writer = writer
+        self.briefing = briefing or Briefing(writer)
         self.modules = writer.indexer.modules
 
     def list_modules(self) -> dict:
@@ -169,6 +171,7 @@ class MemoryManager(TrashActions):
                                      "WHERE d.content_hash IS NOT n.content_hash ORDER BY n.updated_date DESC,n.node_id")
             ]
             result = dict(skill=dreaming.current(db), progress=self.progress(db), pending=pending,
+                          briefing=self.briefing.footprint(db),
                           audit=_audit_snapshot(db, nodes, mounts))
             skill = result["skill"]
             archived = dreaming.known(db, skill["version"])

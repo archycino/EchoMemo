@@ -348,6 +348,66 @@ def test_native_tray_does_not_retry_during_session_end(native_tray):
     assert tray.wait(timeout=5) == 0
 
 
+def test_native_tray_ignores_single_click_opens_once_on_double_and_owns_right_menu(native_tray):
+    config, identity, worker, start, calls = native_tray
+    _, running = worker()
+    config.write_text(json.dumps({"status": running, "open": running}), encoding="utf-8")
+    tray = start()
+    _until(lambda: calls() == ["status"])
+    session = _until(lambda: _tray_window(identity))
+
+    # Send shell callbacks only to this isolated WinForms tray, without moving the mouse.
+    user = ctypes.WinDLL("user32")
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.EnumThreadWindows.argtypes = [wintypes.DWORD, callback, wintypes.LPARAM]
+    user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user.GetWindow.restype = wintypes.HWND
+    user.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    thread = user.GetWindowThreadProcessId(session, None)
+
+    def windows():
+        handles = []
+        user.EnumThreadWindows(thread, callback(lambda hwnd, _: handles.append(hwnd) or True), 0)
+        return handles
+
+    def window_class(hwnd):
+        name = ctypes.create_unicode_buffer(256)
+        user.GetClassNameW(hwnd, name, len(name))
+        return name.value
+
+    # Before any popup, the two NativeWindows are SessionWindow and NotifyIcon.
+    icon = _until(lambda: next((hwnd for hwnd in windows()
+                                if hwnd != session and window_class(hwnd) == window_class(session)), None))
+
+    def click(*messages):
+        for message in messages:
+            user.SendMessageW(icon, 0x800, 1, message)  # .NET Framework NotifyIcon.WM_TRAYMOUSEMESSAGE
+
+    left_down, left_up, left_double = 0x201, 0x202, 0x203
+    right_down, right_up = 0x204, 0x205
+    delay = user.GetDoubleClickTime() / 1000 + 0.15
+    click(left_down, left_up)
+    sleep(delay)
+    assert not any(map(user.IsWindowVisible, windows()))
+    assert calls() == ["status"]
+
+    click(left_down, left_up, left_double, left_up)
+    _until(lambda: "open" in calls())
+    sleep(delay)
+    assert not any(map(user.IsWindowVisible, windows()))
+    assert calls() == ["status", "open"]
+
+    click(right_down, right_up)
+    _until(lambda: calls() == ["status", "open", "status"])
+    menu, = filter(user.IsWindowVisible, windows())
+    assert user.GetWindow(menu, 4) == icon  # GW_OWNER, not a standalone taskbar window
+    _signal_tray_stop(identity)
+    assert tray.wait(timeout=5) == 0
+
+
 def test_native_menu_keeps_its_width_when_connections_arrive(tmp_path):
     framework = Path(os.environ["WINDIR"]) / "Microsoft.NET"
     compiler = next((path for arch in ("Framework64", "Framework")

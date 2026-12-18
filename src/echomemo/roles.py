@@ -1,13 +1,17 @@
 """One workbench per data root. Each connection stays pinned to one library."""
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 from threading import Lock
 
-from .config import Config, ConfigError, load_config
+from .config import Config, ConfigError, load_config, profile_config_path, validate_config_location
 from .errors import IndexErrorState, WriteError
 from .identity import settings_fingerprint
+from .indexer import Indexer
+from .installer import create_profile, publish_profile
 from .modules import ModuleRegistry, load_modules
 from .recovery import LibraryStateError, existing_library_id
 from .role_registry import RoleRegistry
@@ -177,17 +181,38 @@ class RoleDirectory:
         with self._lock:
             self._slots.setdefault(slot.library_id, slot)
 
+    def create(self, profile, **settings):
+        if self.registry is None:
+            raise ConfigError("请从已部署的工作台新建角色。")
+        target = validate_config_location(profile_config_path(self.home, "profiles", profile))
+        if target.parent.exists():
+            raise ConfigError(f"角色目录已存在 {target.parent}。")
+        server = load_config(self.primary.path, use_environment=False).server
+        target.parent.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=target.parent.parent, prefix=".import-") as work:
+            staged = create_profile(Path(work), "profiles", profile, server=server, **settings)
+            config = load_config(staged)
+            Indexer(config, load_modules(config))
+            identity = existing_library_id(config.memory.memory_dir, config.role_key)
+            # Never expose a new profile to other roles if registration itself fails.
+            with self.registry.changing(identity, target):
+                publish_profile(staged.parent, target.parent)
+        config = load_config(target)
+        self._remember(RoleSlot(config, identity))
+        return config, identity
+
     def add(self, config, identity):
         if self.registry is None:
             raise ConfigError("请从已部署的工作台接入角色。")
-        self.registry.add(identity, config.path)
-        self._remember(RoleSlot(config, identity))
+        with self.registry.changing(identity, config.path):
+            self._remember(RoleSlot(config, identity))
 
-    def remove(self, identity):
-        if self.registry is not None:
-            self.registry.remove(identity)
-        with self._lock:
-            self._slots.pop(identity, None)
+    @contextmanager
+    def removing(self, identity):
+        with self.registry.changing(identity, None) if self.registry else nullcontext():
+            yield
+            with self._lock:
+                self._slots.pop(identity, None)
 
     def snapshot(self):
         with self._lock:

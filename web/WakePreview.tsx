@@ -188,16 +188,15 @@ export function WakePreview({ role }: { role: Role }) {
               <p>
                 {role.recent_limit ? (
                   <>
-                    在最近 {role.recent_days} 天的单篇记忆中，带入最多{" "}
-                    {role.recent_limit}{" "}
-                    篇的摘要。已归档或常驻的记忆不参与这一栏。
+                    取最近 {role.recent_days} 天内最多 {role.recent_limit}{" "}
+                    篇明细，跳过已归档或常驻的记忆。按事件日排序，日期段取末日。没有事件日时才用维护日并标明。
                   </>
                 ) : (
                   "当前已关闭近期概要。"
                 )}{" "}
               </p>
               <p>
-                词条来自未归档记忆。共享内容通过召回查询。参考预算仅用于比较篇幅，按完整文本的
+                词条来自未归档记忆，可按完整词条查找原文。共享内容通过召回查询。参考预算仅用于比较篇幅，按完整文本的
                 UTF-8 字节数估算。
               </p>
             </Disclosure>

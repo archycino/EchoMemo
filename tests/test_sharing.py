@@ -197,6 +197,24 @@ def test_recreated_topic_would_reactivate_visibility_of_existing_members(pair):
     assert not path.exists()
 
 
+def test_temporarily_unreadable_shared_topic_cannot_gain_a_private_member(pair, tmp_path):
+    sharing, writer = pair
+    drawer = topic(writer, "drawer")
+    private = detail(writer, "private")
+    allow(sharing, "topic", drawer.id)
+    alias = tmp_path / "alias.md"
+    alias.hardlink_to(writer.root / drawer.rel_path)
+    before = journal_size(writer)
+    with pytest.raises(WriteError) as blocked:
+        writer.patch_metadata(private.id, {"topics": [drawer.id]}, expected_hash=private.content_hash)
+    assert blocked.value.code == "conflict" and journal_size(writer) == before
+    alias.unlink()
+    assert set(visible(sharing)) == {drawer.id}
+    with pytest.raises(WriteError) as review:
+        writer.patch_metadata(private.id, {"topics": [drawer.id]}, expected_hash=private.content_hash)
+    assert review.value.code == "share_review_required"
+
+
 def test_new_library_does_not_inherit_grants(pair, tmp_path):
     sharing, writer = pair
     detail(writer, "field")

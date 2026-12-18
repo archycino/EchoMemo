@@ -6,7 +6,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { api, binding, type Role } from "./data";
+import { api, binding, Failure, type Role } from "./data";
 import { Modal, PageHeading, PanelState, usePanelToast } from "./PanelUI";
 import "./recallSettings.css";
 
@@ -177,21 +177,28 @@ function VectorSettings({ role, busy, lock, mark }: SettingsProps) {
       }
     } catch (e) {
       if (action === "enable" || action === "disable") {
-        // A lost response can follow a committed grant. Never replay the save.
-        try {
-          const actual = await api<State>("recall-settings", base);
-          load(actual);
-          if (actual.revision !== state.revision) {
-            ask(false);
-            notify(`已重新核对设置，向量${vectorLabel(actual)}。`);
-            return;
-          }
-        } catch {
+        // The original request may still be testing the endpoint. An unchanged
+        // revision after a disconnect cannot confirm the final grant.
+        const actual = await api<State>("recall-settings", base).catch(
+          () => undefined,
+        );
+        if (
+          !actual ||
+          (actual.revision === state.revision &&
+            e instanceof Failure &&
+            e.resultUnknown)
+        ) {
           ask(false);
           set(undefined);
           fail(
-            "暂时无法确认向量是否已启用，后台可能仍会发送记忆。请重试读取设置。",
+            "暂时无法确认向量是否已启用。保存可能仍在进行，后台可能发送记忆。请稍后重试读取设置。",
           );
+          return;
+        }
+        load(actual);
+        if (actual.revision !== state.revision) {
+          ask(false);
+          notify(`已重新核对设置，向量${vectorLabel(actual)}。`);
           return;
         }
       }

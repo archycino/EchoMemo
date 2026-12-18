@@ -25,10 +25,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
 
-from .config import load_config, nonempty_string
-from .installer import create_profile
-from .indexer import Indexer
-from .modules import load_modules
+from .config import nonempty_string
 from .contracts import validate_arguments
 from .errors import IndexErrorState, WriteError
 from .panel_actions import Create, Input, Organize, Search, Target, catalog, create, organize, search, save_document
@@ -97,6 +94,8 @@ class NewRole(Target):
     profile: str
     name: str
     user: str = ""
+    timezone: str = "UTC"
+    vault_dir: str = ""
 
 
 class AttachRole(Target):
@@ -133,7 +132,7 @@ class Selection(Target):
 def _role(library, config, fingerprint):
     return dict(library=library, fingerprint=fingerprint, profile=config.profile,
                 environment=config.environment, name=config.persona.self_name,
-                memory_path=str(config.memory.memory_dir),
+                memory_path=str(config.memory.memory_dir), timezone=config.memory.timezone.key,
                 user=config.persona.address, opening=config.persona.opening_template, recent_days=config.memory.recent_window_days,
                 recent_limit=config.memory.max_recent_items, topic_limit=config.memory.top_k_active_topics)
 
@@ -260,7 +259,7 @@ def _graph_relations(service, query):
     return {"relations": [row for rows in by_type.values() for row in rows]}
 
 
-def install(app, routes, error_status, *, connections, service_log):
+def install(app, routes, error_status, *, connections, service_log, managed=None):
     panel = FastAPI(openapi_url=None)
 
     @panel.middleware("http")
@@ -288,6 +287,8 @@ def install(app, routes, error_status, *, connections, service_log):
     async def invalid_request(request, error):
         if request.url.path.endswith("/recall-settings/save"):
             return JSONResponse({"message": "请检查召回设置。"}, 422)
+        if request.url.path.endswith("/roles/create"):
+            return JSONResponse({"message": "请检查新角色的设置。"}, 422)
         return await request_validation_exception_handler(request, error)
 
     @panel.exception_handler(WriteError)
@@ -300,6 +301,9 @@ def install(app, routes, error_status, *, connections, service_log):
         return JSONResponse(error.as_dict(), status)
 
     panel.post("/connections")(connections)
+
+    from .update_control import attach
+    check_updates = attach(panel, managed)
 
     @panel.post("/service-log")
     def logs(query: ServiceLogQuery):
@@ -423,23 +427,17 @@ def install(app, routes, error_status, *, connections, service_log):
 
     @panel.post("/roles/create")
     def new_role(edit: NewRole):
-        def add(service):
-            home = routes.home
-            if home is None:
-                raise WriteError("invalid_role", "请从已部署的工作台新建角色。")
-            path = create_profile(home, "profiles", edit.profile.strip(),
-                                  name=edit.name.strip(), user_label=edit.user.strip() or None,
-                                  server=load_config(routes.primary.path, use_environment=False).server)
-            config = load_config(path)
-            Indexer(config, load_modules(config))
-            identity = existing_library_id(config.memory.memory_dir, config.role_key)
+        def add(_service):
+            vault = edit.vault_dir.strip().strip('"')
+            config, identity = routes.create(edit.profile.strip(), name=edit.name.strip(),
+                                             user_label=edit.user.strip() or None,
+                                             timezone=edit.timezone.strip(), vault_dir=Path(vault) if vault else None)
             _, _, fingerprint = checked_settings(config, identity)
-            routes.add(config, identity)
             return _role(identity, config, fingerprint)
         try:
             return run(edit, add)
-        except (OSError, ValueError) as error:
-            raise WriteError("create_failed", f"请检查角色标识和目录。{error}") from error
+        except (OSError, ValueError, IndexErrorState, sqlite3.Error) as error:
+            raise WriteError("create_failed", f"无法创建角色。{error}") from error
 
     @panel.post("/roles/attach")
     def attach_role(edit: AttachRole):
@@ -553,3 +551,6 @@ def install(app, routes, error_status, *, connections, service_log):
     @app.get("/", include_in_schema=False)
     def home():
         return RedirectResponse("/panel/")
+
+    # The parent daemon owns the ASGI lifespan, including the optional one-off check.
+    return check_updates

@@ -7,7 +7,7 @@ from echomemo.cli import main
 
 @pytest.fixture
 def sharing_cli(tmp_path, monkeypatch, capsys):
-    home = tmp_path / "EchoMemoLocal"
+    home = tmp_path / "EchoMemo" / "Data"
     state = tmp_path / "account-state"
     monkeypatch.setenv("LOCALAPPDATA", str(state))
     monkeypatch.setenv("XDG_STATE_HOME", str(state))

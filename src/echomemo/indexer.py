@@ -16,7 +16,7 @@ from .config import Config, is_valid_memory_path
 from .errors import IndexErrorState
 from .identity import parse_signature
 from .markdown import MarkdownError, MemoryDocument, parse_markdown
-from .models import activity_date
+from .models import activity_date, estimate_tokens
 from .modules import ModuleRegistry
 from .relations import RELATION_FIELDS, WRITTEN_RELATIONS
 from .recovery import (
@@ -258,13 +258,14 @@ class SnapshotIndex:
             (doc.id, doc.rel_path, doc.folder, doc.layer, doc.group, doc.module_type, doc.status, doc.pinned,
              doc.title, doc.summary, doc.snapshot, doc.importance, doc.anchor_date, doc.date, doc.updated,
              _json(doc.keywords), _json(doc.glossary_terms), _json(headings), doc.body, len(doc.body),
-             (len(doc.body) + 2) // 3, row.mtime_ns, row.size, doc.content_hash),
+             estimate_tokens(doc.body), row.mtime_ns, row.size, doc.content_hash),
         )
         connection.execute("DELETE FROM missing_fields WHERE node_id=?", (doc.id,))
         if doc.missing_fields:
             connection.execute("INSERT INTO missing_fields VALUES (?,?)", (doc.id, json.dumps(doc.missing_fields)))
+        exact_terms = (doc.title, *doc.keywords, *doc.glossary_terms)
         connection.executemany("INSERT OR IGNORE INTO exact_terms VALUES (?, ?)",
-                               ((doc.id, normalize_text(t)) for t in (doc.title, *doc.keywords)))
+                               ((doc.id, normalize_text(t)) for t in exact_terms))
         fields = search_fields(doc.title, doc.keywords, doc.summary, doc.snapshot, headings, doc.body)
         connection.execute("INSERT INTO nodes_fts VALUES (?, ?, ?, ?, ?)",
                            (doc.id, *map(_TOKENIZER.index_text, fields)))

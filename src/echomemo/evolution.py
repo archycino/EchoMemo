@@ -172,7 +172,8 @@ def add_supplements(db: sqlite3.Connection, result: dict, entries: list[dict], a
         direct = {row["id"] for row in entry["superseded_by"]}
         for row in entry["evolution"]["latest_candidates"]:
             target = row["id"]
-            if target not in direct:
+            # A direct link already gives the route, but search links lack summaries.
+            if target not in direct or target not in present:
                 links.setdefault(target, []).append(dict(via=origin, reason="latest_update"))
         if routes and entry["layer"] == "L_topic":
             _, destinations, warnings = routes.destinations(origin)
@@ -187,11 +188,13 @@ def add_supplements(db: sqlite3.Connection, result: dict, entries: list[dict], a
     missing = [i for i in links if i not in present]
     previews = {}
     if missing:
-        for i, title, status, summary in db.execute(
-            "SELECT node_id,title,status,substr(summary,1,161) FROM nodes "
+        for i, title, status, raw_date, summary in db.execute(
+            "SELECT node_id,title,status,raw_date,substr(summary,1,161) FROM nodes "
             "WHERE node_id IN (SELECT value FROM json_each(?))", (json.dumps(missing[:8]),)
         ):
             previews[i] = dict(title=title, status=status, summary=summary if len(summary) <= 160 else summary[:159] + "…")
+            if raw_date:
+                previews[i]["date"] = raw_date
     result["supplements"] = [
         dict(id=i, links=paths, **({} if i in present else previews.get(i, {"summary_omitted": True})))
         for i, paths in links.items()

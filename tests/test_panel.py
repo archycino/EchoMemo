@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from contextlib import closing
 from stat import S_IMODE
@@ -194,14 +195,14 @@ def test_panel_role_and_owner_controls(tmp_path, monkeypatch):
             "self_name": "南风", "user_label": "师父", "opening_note": template,
         })).json()
         assert relabeled["opening"] == load_config(config.path).persona.opening_note == template
-        assert post("briefing", **binding(relabeled)).json()[0]["text"] == (
-            "<inner_memory>\n你是「南风」。你称呼对方为「师父」。\n想想上回的约定。\n\n"
-        )
+        date_line = r"当前日期：\d{4}-\d{2}-\d{2}（UTC）\n\n"
+        assert re.fullmatch("<inner_memory>\n你是「南风」。你称呼对方为「师父」。\n想想上回的约定。\n" + date_line,
+                            post("briefing", **binding(relabeled)).json()[0]["text"])
         settings.update(binding(relabeled))
         source = binding(post("selection", **settings).json())
         saved, = post("roles").json()
         assert saved["opening"] == "欢迎回来。"
-        assert post("briefing", **source).json()[0]["text"] == "<inner_memory>\n欢迎回来。\n\n"
+        assert re.fullmatch("<inner_memory>\n欢迎回来。\n" + date_line, post("briefing", **source).json()[0]["text"])
         assert load_config(config.path).persona.opening_note == "欢迎回来。"
         assert post("roles/create", **source, profile="../bad", name="bad").status_code == 400
         new = post("roles/create", **source, profile="south", name="南站").json()

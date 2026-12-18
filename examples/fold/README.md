@@ -14,20 +14,20 @@
 
 只把生成副本的 Memory 接给受测角色。不要在母本上整理。题册、判据、投放日期、对照文件和外部笔记都留在库外。内容完全虚构，其中有故意保留的旧规则。36 道开发题，12 道按事件预留的题（含一题无需检索）。材料在同一仓库可读，按公开回归报告。要测未见题，另用看不到仓库和答案的新会话，只发当期日期和单题。
 
-在仓库根目录运行，输出路径必须尚未存在。每个角色分开打开，避免共用正在运行的服务。
+在源码仓根目录 `Program/` 打开 PowerShell。每次生成新的临时目录，脚本会在下面分别建库。每个角色分开打开，避免共用正在运行的服务。
 
 ```powershell
-.venv/Scripts/python scripts/fold_benchmark.py ../fold-run
-.venv/Scripts/python scripts/compare_fold_delivery.py ../fold-before ../fold-run
-.venv/Scripts/python scripts/fold_benchmark.py ../fold-early --variant full --phase A
-.venv/Scripts/python scripts/fold_benchmark.py ../fold-current --variant full
-.venv/Scripts/python scripts/fold_benchmark.py ../fold-dream --variant dream
-.venv/Scripts/python -m pytest tests/test_fold_fixture.py tests/test_recall_benchmark.py -q
+$run = Join-Path ([System.IO.Path]::GetTempPath()) ("fold-" + [guid]::NewGuid().ToString('N'))
+uv run --locked python scripts/fold_benchmark.py "$run/fold-run"
+uv run --locked python scripts/fold_benchmark.py "$run/fold-early" --variant full --phase A
+uv run --locked python scripts/fold_benchmark.py "$run/fold-current" --variant full
+uv run --locked python scripts/fold_benchmark.py "$run/fold-dream" --variant dream
+uv run --locked python -m pytest tests/test_fold_fixture.py tests/test_recall_benchmark.py -q
 ```
 
-第一条生成三期清单、原文哈希、逐题检索与精读记录、压缩结果、Boot 和题册。对比 freeze.json 检查输入，排名文件记录压缩 JSON 字符数。自动精读前五条只用于取样。其余建库命令生成 config.toml 与独立 Memory。外部图纸在 Reference，按需单独提供。
+`fold-run` 中有三期清单、原文哈希、逐题检索与精读记录、压缩结果、Boot 和题册。对比 freeze.json 检查输入，排名文件记录压缩 JSON 字符数。自动精读前五条只用于取样。其余建库命令生成 config.toml 与独立 Memory。外部图纸在 Reference，按需单独提供。
 
-第二条用于复核多跳摘要实验。先在改造前运行第一条，将输出放在 fold-before。比较器要求两轮材料相同，并逐题检查除更新补充和实验路径字段外的召回内容是否一致。preview_complete 只表示指定篇目都有摘要可见，不能据此判定正文已读或回答正确。Q02 应保留 P02 的入口。P03 只改地点，日期仍要查 P02。
+**可选的多跳摘要对照。** 改动前先记下当轮的 `$before = "$run/fold-run"`。在同一终端改动后重新执行上面的命令，再运行 `uv run --locked python scripts/compare_fold_delivery.py $before "$run/fold-run"`。比较器要求两轮材料相同，并逐题检查除更新补充和实验路径字段外的召回内容是否一致。preview_complete 只表示指定篇目都有摘要可见，不能据此判定正文已读或回答正确。Q02 应保留 P02 的入口。P03 只改地点，日期仍要查 P02。
 
 |截面|评测日|篇数|能知道什么|
 |---|---|---:|---|

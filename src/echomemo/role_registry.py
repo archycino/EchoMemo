@@ -1,5 +1,6 @@
 """Record workbench membership once, independently of the host's MCP selection."""
 
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -89,7 +90,12 @@ class RoleRegistry:
         """Always prefer explicitly selected paths over copies with the same ID."""
         with file_lock(self.lock):
             if self.path.exists():
-                self._update(selected, binding=True)
+                entries = self.read()
+                # bind has verified a deliberate replacement of the default library.
+                retained = {k: p for k, p in entries.items() if p not in selected.values() or k in selected}
+                updated = self._updated(retained, selected)
+                if updated != entries:
+                    self._write(updated)
                 return
             entries = selected.copy()
             for path in _installed_configs(self.home):
@@ -102,26 +108,31 @@ class RoleRegistry:
                 entries.setdefault(identity, config.path)
             self._write(entries)
 
-    def _update(self, selected: dict[str, Path], *, binding=False):
-        entries = self.read()
-        if binding:
-            # bind has verified a deliberate replacement of the default library.
-            entries = {k: p for k, p in entries.items() if p not in selected.values() or k in selected}
+    @staticmethod
+    def _updated(entries: dict[str, Path], selected: dict[str, Path]) -> dict[str, Path]:
         for identity, path in selected.items():
             previous = entries.get(identity)
             if previous and previous != path and previous.exists():
                 raise ConfigError("该库 ID 已登记在另一位置，请核对原库和副本。")
             if any(known == path and key != identity for key, known in entries.items()):
                 raise ConfigError("该路径已登记其他库 ID，请先核对原库及备份。")
-        if any(entries.get(key) != path for key, path in selected.items()):
-            self._write(entries | selected)
+        return entries | selected
 
-    def add(self, identity: str, path: Path):
-        with file_lock(self.lock):
-            self._update({identity: path})
-
-    def remove(self, identity: str):
+    @contextmanager
+    def changing(self, identity: str, path: Path | None):
+        """Keep the registry lock until role publication or grant removal has succeeded."""
         with file_lock(self.lock):
             entries = self.read()
-            if entries.pop(identity, None) is not None:
+            if path is None:
+                updated = {key: item for key, item in entries.items() if key != identity}
+            else:
+                updated = self._updated(entries, {identity: path})
+            if updated == entries:
+                yield
+                return
+            self._write(updated)
+            try:
+                yield
+            except BaseException:
                 self._write(entries)
+                raise

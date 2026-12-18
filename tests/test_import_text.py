@@ -154,7 +154,7 @@ def test_concurrent_import_publishes_only_one_role(tmp_path, monkeypatch):
     for source in ("first", "second"):
         save(tmp_path / source, "only.md", f"Only {source}.".encode())
     importer = import_module("echomemo.import_text")
-    publish = importer._publish
+    publish = importer.publish_profile
     ready = Barrier(2, timeout=20)
 
     def concurrent_publish(staged, target):
@@ -168,7 +168,7 @@ def test_concurrent_import_publishes_only_one_role(tmp_path, monkeypatch):
             assert "已存在" in str(error)
             return source, None
 
-    monkeypatch.setattr(importer, "_publish", concurrent_publish)
+    monkeypatch.setattr(importer, "publish_profile", concurrent_publish)
     with ThreadPoolExecutor(2) as workers:
         winners = [(source, result) for source, result in workers.map(run, ("first", "second")) if result]
     (source, result), = winners

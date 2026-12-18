@@ -644,6 +644,8 @@ test("offline workbench, role isolation, external edits and desktop split view",
       await btn("对照").click();
       await btn("恢复默认").click();
       await btn("保存指南").click();
+      // The default draft is visible before saving completes and resets the view.
+      await expect(guide.getByRole("status")).toContainText("已保存");
       await expect(preview).toHaveText(original);
       await btn("对照").click();
       await guide.getByLabel("对照版本").selectOption({ index: 2 });
@@ -896,8 +898,12 @@ test("offline workbench, role isolation, external edits and desktop split view",
     await expect(opening).toHaveValue(
       "你是「{角色名}」。你称呼对方为「{用户称呼}」。\n以下是你的记忆。",
     );
-    expect(original.split("\n\n")[0]).toBe(
-      "<inner_memory>\n你是「北站助手」。\n以下是你的记忆。",
+    const roleDate = /当前日期：\d{4}-\d{2}-\d{2}（UTC）/;
+    const datedOpening = (note) =>
+      new RegExp("^<inner_memory>\n" + note + "\n" + roleDate.source + "$");
+    await expect(page.locator("#wake-opening")).toContainText(roleDate);
+    expect(original.split("\n\n")[0]).toMatch(
+      datedOpening("你是「北站助手」。\n以下是你的记忆。"),
     );
     expect(original).not.toMatch(/memory_(browse|recall|read)\b/);
     expect(original).not.toContain("称呼对方");
@@ -1023,7 +1029,9 @@ test("offline workbench, role isolation, external edits and desktop split view",
     await expect(page.getByText(/已保存，下次唤醒生效/)).toBeVisible();
     await expect
       .poll(async () => (await payload.textContent()).split("\n\n")[0])
-      .toBe("<inner_memory>\n" + customOpening);
+      .toMatch(datedOpening(customOpening));
+    await expect(opening).toHaveValue(customOpening);
+    await expect(page.locator("#wake-opening")).toContainText(roleDate);
     await page.screenshot({ path: info.outputPath("selection.png") });
     await page.locator(".wakeRules summary").click();
     await expect(page.getByText(/当前已关闭近期概要/)).toBeVisible();

@@ -1,6 +1,6 @@
 [project]
 name = "echomemo"
-version = "0.5.8"
+version = "0.6.0"
 description = "Local Markdown memory engine"
 readme = "README.md"
 authors = [{name = "ArchyCino"}]
@@ -9,6 +9,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "anyio>=4,<5",
+    "dulwich==1.2.22",
     "fastapi",
     "httpx>=0.29,<1",
     "jieba",

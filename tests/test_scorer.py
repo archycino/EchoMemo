@@ -13,6 +13,7 @@ from echomemo.indexer import Indexer, read_open_counts
 from echomemo.modules import ModuleRegistry
 from echomemo.scorer import Scorer, activity_date, topic_heat
 from echomemo.read_snapshot import read_snapshot
+from echomemo.vectors import VectorIndex
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,69 @@ def _recall(index, queries=(), **kwargs):
 
 def _ids(result):
     return [item["id"] for item in result["hits"]]
+
+
+def test_broad_mode_is_decided_for_each_nonempty_keyword_page(index):
+    _note(index, "02_Notes/a.md", "pickup", "title: Pickup", "ticket")
+    _note(index, "02_Notes/b.md", "request", "title: Request", "ticket")
+    index.reconcile()
+    queries = ["pickup", "ticket cancelled"]
+    mixed = _recall(index, queries)
+    assert _ids(mixed) == ["pickup", "request"]
+    assert "match_mode" not in mixed
+    first = _recall(index, queries, top_k=1, include_next_offset=True)
+    second = _recall(index, queries, top_k=1, offset=first["next_offset"], include_next_offset=True)
+    assert first["hits"] + second["hits"] == mixed["hits"]
+    assert "match_mode" not in first
+    assert second["match_mode"] == "broad" and second["next_offset"] is None
+    assert "match_mode" not in _recall(index, queries, offset=2)
+    assert "match_mode" not in _recall(index, ["ticket cancelled"], top_k=0)
+    assert "match_mode" not in _recall(index, ["cancelled"])
+    assert "match_mode" not in _recall(index, ["ticket"])
+
+    # Context only changes scores. Even a strict hint cannot qualify the primary query.
+    broad = _recall(index, ["ticket cancelled"], context_hints=["ticket"], explain=True)
+    assert broad["match_mode"] == "broad"
+    assert len(broad["hits"]) == 2
+    for hit in broad["hits"]:
+        assert hit["explanation"]["query"]["broad"]
+        assert not hit["explanation"]["context"]["broad"]
+
+
+def test_lower_scoring_strict_query_still_rules_out_broad_mode(index):
+    _note(index, "02_Notes/a.md", "top", "title: Amber record", "staple")
+    _note(index, "02_Notes/b.md", "other", body="staple")
+    _note(index, "02_Notes/c.md", "third", body="staple")
+    index.reconcile()
+    result = _recall(index, ["amber absent", "staple"], top_k=1, explain=True)
+    hit, = result["hits"]
+    assert hit["id"] == "top" and hit["explanation"]["query"]["broad"]
+    assert "match_mode" not in result
+
+
+def test_non_fts_matches_also_rule_out_broad_mode(index):
+    # Symbols and glossary entries match the exact index without matching FTS.
+    _note(index, "02_Notes/a.md", "catalog", "title: 🌧\nkeywords: [☂]\nglossary_terms: [雾礁 Ａ７]", "花园 pigment")
+    index.reconcile()
+    for term in ("🌧", "☂", "雾礁 a7"):
+        result = _recall(index, ["pigment missing", term], explain=True)
+        hit, = result["hits"]
+        assert hit["explanation"]["query"]["broad"]
+        assert hit["explanation"]["parts"]["exact"] == 25
+        assert "match_mode" not in result
+    single = _recall(index, ["pigment missing", "园"])
+    assert _ids(single) == ["catalog"] and "match_mode" not in single
+
+
+def test_vector_results_never_report_keyword_fallback(index, tmp_path):
+    _note(index, "02_Notes/a.md", "catalog", body="pigment")
+    index.reconcile()
+    vectors = VectorIndex(None, tmp_path / "vectors.json", client=lambda texts: [[1.0] for _ in texts])
+    request = dict(queries=["pigment missing"], context_hints=[])
+    assert _recall(index, **request)["match_mode"] == "broad"
+    match = vectors.prepare({"catalog": [[1.0]]}, request)
+    result = _recall(index, **request, content_match=match)
+    assert _ids(result) == ["catalog"] and "match_mode" not in result
 
 
 @pytest.mark.parametrize(("query", "original"), [
@@ -147,10 +211,12 @@ def test_filters_gate_context_and_apply_file_bridge_without_reading_external_not
     assert not _ids(_recall(index, ["uniqueexternaltext"]))
     from_path = _recall(index, ["snowflake"], active_files=[str(external)], layer="L_detail")
     assert _ids(from_path) == ["bridge"]
+    assert "match_mode" not in from_path
     assert from_path["topic_overviews"][0]["group"] == "Projects"
     assert from_path["hits"][0]["note_refs"] == ["Research/Palette.md"]
     filtered = _recall(index, ["pigment resin"], folder="04_games", include_completed=False)
     assert _ids(filtered) == ["inside"]
+    assert filtered["match_mode"] == "broad"
     assert _ids(_recall(index, ["pigment resin"], topics=["topic"])) == ["inside"]
     without_context = filtered["hits"][0]["score"]
     with_context = _recall(index, ["pigment resin"], folder="04_Games", topics=["topic"],

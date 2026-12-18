@@ -1,6 +1,5 @@
 """Build a new role from visible Markdown files in an external directory."""
 
-from contextlib import suppress
 import os
 from pathlib import Path
 import stat
@@ -10,7 +9,7 @@ from .config import (
     DEFAULT_DETAIL_FOLDER, EXAMPLE_PROFILE, TOPIC_FOLDER, ServerConfig, is_valid_path_component, load_config,
     profile_config_path, validate_config_location,
 )
-from .installer import InstallError, create_profile
+from .installer import InstallError, create_profile, publish_profile
 from .modules import load_modules
 from .rebuild_text import rebuild_text
 
@@ -127,25 +126,8 @@ def _copy_markdown(source, memory, issues):
     return copied
 
 
-def _publish(staged, target):
-    try:
-        target.mkdir()
-    except FileExistsError as error:
-        raise InstallError(f"角色目录已存在 {target}。") from error
-    try:
-        # Make the configuration visible only when Memory and its index are in place.
-        for entry in sorted(staged.iterdir(), key=lambda item: item.name == "config.toml"):
-            destination = target / entry.name
-            if destination.exists() or destination.is_symlink() or destination.is_junction():
-                raise FileExistsError(destination)
-            entry.rename(destination)
-    except OSError as error:
-        with suppress(OSError):
-            target.rmdir()
-        raise InstallError(f"导入未发布。如果 {target} 中已有导入文件，请先移走后重试。") from error
-
-
 def import_text(source: Path, home: Path, environment: str, profile: str, *, name=None, user_label=None,
+                timezone: str | None = None, vault_dir: Path | None = None,
                 server: ServerConfig | None = None, example: Path | None = None) -> dict:
     """Copy Markdown into a fresh role and index it without opening source state."""
     source = Path(os.path.abspath(source))
@@ -158,7 +140,8 @@ def import_text(source: Path, home: Path, environment: str, profile: str, *, nam
         raise InstallError(f"目标角色必须在源目录 {source} 之外。")
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix=".import-") as work:
-        staged = create_profile(Path(work), environment, profile, name=name, user_label=user_label, server=server)
+        staged = create_profile(Path(work), environment, profile, name=name, user_label=user_label,
+                                timezone=timezone, vault_dir=vault_dir, server=server)
         if example is not None:
             _stage_example(example, staged)
         config = load_config(staged, use_environment=False)
@@ -172,7 +155,7 @@ def import_text(source: Path, home: Path, environment: str, profile: str, *, nam
         result["issues"] = sorted(issues + result["issues"], key=lambda item: (item["rel_path"], item["code"]))
         if example is not None and (result["issues"] or result["indexed"] != copied):
             raise InstallError(f"示例记忆未能完整导入，请核对 {source}。")
-        _publish(staged.parent, target)
+        publish_profile(staged.parent, target)
     return dict(result, config=str(target / staged.name), copied=copied)
 
 

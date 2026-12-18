@@ -100,6 +100,8 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
         try:
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(expire_hosts)
+                if check_updates is not None:
+                    tasks.start_soon(check_updates)
                 try:
                     yield
                 finally:
@@ -185,7 +187,9 @@ def create_daemon_app(config: Config, modules: ModuleRegistry, *, additional=(),
     from .daemon_control import install as install_control
     from .panel import install
     install_control(app, directory, control, connections=hosts.snapshot)
-    install(app, directory, _http_error, connections=hosts.snapshot, service_log=service_log)
+    managed = (config.path, control.process) if control and control.process and not additional else None
+    check_updates = install(app, directory, _http_error, connections=hosts.snapshot,
+                            service_log=service_log, managed=managed)
     return app
 
 

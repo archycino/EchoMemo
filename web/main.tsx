@@ -36,7 +36,9 @@ import {
   UserRound,
   Network,
   ScrollText,
+  Download,
 } from "lucide-react";
+import { SoftwareUpdate, useUpdateStatus } from "./SoftwareUpdate";
 import {
   api,
   Failure,
@@ -116,6 +118,7 @@ const settingsTabs = [
   ["角色与记忆库", UserRound],
   ["共享管理", Share2],
   ["后台日志", ScrollText],
+  ["软件更新", Download],
 ] as const;
 const ServiceLog = lazy(() =>
   import("./ServiceLog").then(({ ServiceLog }) => ({ default: ServiceLog })),
@@ -286,6 +289,7 @@ function App() {
   const [readingSource, setReadingSource] = useState<ReadingSource>();
   const [settingsTab, setSettingsTab] =
     useState<(typeof settingsTabs)[number][0]>("角色与记忆库");
+  const updates = useUpdateStatus(page === "设置");
   const [sharingOpened, openSharing] = useState(false);
   const [completed, setCompleted] = useState(0);
   const writeEpoch = useRef(0);
@@ -926,6 +930,7 @@ function App() {
               key={name}
               className={name === "使用说明" ? "helpTab" : undefined}
               aria-label={name}
+              aria-description={name === "设置" ? updates.notice : undefined}
               aria-current={
                 (page === "共享阅读" ? "阅读" : page) === name
                   ? "page"
@@ -933,7 +938,11 @@ function App() {
               }
               disabled={busy || (name === "整理" && (!role || switching))}
               title={
-                name === "整理" && !role ? "请先在阅读页选择角色" : undefined
+                name === "设置"
+                  ? updates.notice
+                  : name === "整理" && !role
+                    ? "请先在阅读页选择角色"
+                    : undefined
               }
               onClick={() => {
                 if (name === "整理") rememberOrganizer(true);
@@ -942,7 +951,12 @@ function App() {
               }}
             >
               <Icon />
-              <span className="pageTabLabel">{name}</span>
+              <span className="pageTabLabel">
+                {name}
+                {name === "设置" && updates.notice && (
+                  <i className="updateDot" aria-hidden="true" />
+                )}
+              </span>
               {((name === "召回" && (wakeDirty || vectorDirty)) ||
                 (name === "整理" && guideDirty) ||
                 (name === "设置" && (identityDirty || shareDirty))) && (
@@ -1154,20 +1168,29 @@ function App() {
             role="group"
             aria-label="设置页面"
           >
-            {settingsTabs.map(([label, Icon]) => (
-              <button
-                key={label}
-                disabled={busy}
-                aria-pressed={settingsTab === label}
-                onClick={() => {
-                  if (label === "共享管理") openSharing(true);
-                  setSettingsTab(label);
-                }}
-              >
-                <Icon />
-                {label}
-              </button>
-            ))}
+            {settingsTabs.map(([label, Icon]) =>
+              label === "软件更新" && !updates.status?.enabled ? null : (
+                <button
+                  key={label}
+                  disabled={busy}
+                  aria-pressed={settingsTab === label}
+                  aria-description={label === "软件更新" ? updates.notice : undefined}
+                  title={label === "软件更新" ? updates.notice : undefined}
+                  onClick={() => {
+                    if (label === "共享管理") openSharing(true);
+                    setSettingsTab(label);
+                  }}
+                >
+                  <Icon />
+                  <span>
+                    {label}
+                    {label === "软件更新" && updates.notice && (
+                      <i className="updateDot" aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              ),
+            )}
           </div>
           {role && (
             <div
@@ -1262,15 +1285,34 @@ function App() {
               </Suspense>
             </div>
           )}
-          {page === "设置" && !role && settingsTab !== "后台日志" && (
-            <div className="settingsSection">
-              <div className="settingsWrap">
-                <PanelState title="请先选择角色" icon={UserRound}>
-                  使用顶栏的角色选择器打开记忆库。
-                </PanelState>
+          {page === "设置" &&
+            settingsTab === "软件更新" &&
+            updates.status?.enabled && (
+              <div className="settingsSection">
+                <SoftwareUpdate
+                  status={updates.status}
+                  setStatus={updates.setStatus}
+                  blocked={
+                    busy ||
+                    !!settingDrafts.length ||
+                    !!inlineFailures.size ||
+                    Array.from(drafts.values()).some(dirty)
+                  }
+                />
               </div>
-            </div>
-          )}
+            )}
+          {page === "设置" &&
+            !role &&
+            settingsTab !== "后台日志" &&
+            settingsTab !== "软件更新" && (
+              <div className="settingsSection">
+                <div className="settingsWrap">
+                  <PanelState title="请先选择角色" icon={UserRound}>
+                    使用顶栏的角色选择器打开记忆库。
+                  </PanelState>
+                </div>
+              </div>
+            )}
         </div>
       )}
       {page === "召回" && !role && (

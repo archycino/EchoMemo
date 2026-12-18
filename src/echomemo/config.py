@@ -331,10 +331,9 @@ def _inside_role_storage(path: Path) -> bool:
     )
 
 
-def _role_paths(root: Path, role_environment: str, memory: dict) -> tuple[Path, Path, Path | None]:
+def role_paths(root: Path, role_environment: str, vault_setting: str | None) -> tuple[Path, Path, Path | None]:
     memory_dir = _role_directory(root / "Memory")
     data_dir = _role_directory(root / ".data")
-    vault_setting = memory.get("vault_dir")
     vault_dir = _relative_path(vault_setting, root, "memory.vault_dir") if vault_setting is not None else None
     if vault_dir is not None:
         if role_environment != "profiles" and not vault_dir.is_relative_to(root):
@@ -347,6 +346,14 @@ def _role_paths(root: Path, role_environment: str, memory: dict) -> tuple[Path, 
         if not vault_dir.is_dir():
             raise ConfigError(f"Directory unavailable: {vault_dir}")
     return memory_dir, data_dir, vault_dir
+
+
+def role_timezone(value: str) -> ZoneInfo:
+    name = nonempty_string(value, "memory.timezone")
+    try:
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError) as error:
+        raise ConfigError("memory.timezone 需要有效的 IANA 时区名，例如 Asia/Shanghai 或 UTC。") from error
 
 
 def load_config(path: str | Path, *, use_environment: bool = True) -> Config:
@@ -368,13 +375,8 @@ def load_config(path: str | Path, *, use_environment: bool = True) -> Config:
     _check_keys(server, {"host", "port"}, "server")
 
     environment = environ if use_environment else {}
-    memory_dir, data_dir, vault_dir = _role_paths(path.parent, role_environment, memory)
-
-    timezone_name = nonempty_string(memory.get("timezone", "UTC"), "memory.timezone")
-    try:
-        timezone = ZoneInfo(timezone_name)
-    except (ValueError, ZoneInfoNotFoundError) as error:
-        raise ConfigError(f"memory.timezone is not an IANA time zone: {timezone_name}") from error
+    memory_dir, data_dir, vault_dir = role_paths(path.parent, role_environment, memory.get("vault_dir"))
+    timezone = role_timezone(memory.get("timezone", "UTC"))
 
     core_ids = string_list(memory.get("core_order_ids", []), "memory.core_order_ids")
     if len(set(core_ids)) != len(core_ids):

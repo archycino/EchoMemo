@@ -80,6 +80,20 @@ def _metadata(updates: Mapping[str, object]) -> dict:
     return values
 
 
+def _relation_targets(changes) -> dict[str, list[str]]:
+    if changes is None:
+        return {}
+    if not isinstance(changes, Mapping) or not changes or changes.keys() - WRITTEN_RELATIONS:
+        raise WriteError("invalid_arguments", "请按可写的关系类型提供目标 ID 列表。")
+    targets = {}
+    for kind, ids in changes.items():
+        if (not isinstance(ids, (list, tuple)) or not ids
+                or any(not isinstance(key, str) or not key.strip() for key in ids)):
+            raise WriteError("invalid_arguments", f"{kind} 请提供非空的目标 ID 列表。")
+        targets[kind] = [key.strip() for key in ids]
+    return targets
+
+
 def _require_content(doc, previous=None, *, touched=()):
     missing = set(doc.missing_fields)
     if previous is not None:
@@ -271,7 +285,8 @@ class Writer:
             conflicts = result["conflicts"]
             if len(changes) == 1 and (trash := options.get("bin_actions", {}).get(changes[0].rel_path)):
                 raise WriteError("conflict", "原文已变化或被占用，请重新核对。若已移出，原件保留在 "
-                                 f".data/trash/{trash['entry_id']}.md", tx_id=tx_id, conflicts=conflicts)
+                                 f".data/trash/{trash['entry_id']}.md", tx_id=tx_id, conflicts=conflicts,
+                                 applied=result["applied"], backups=result["backups"])
             message = ("写入遇到冲突，已有内容写入。请先核对变更历史，避免重复提交。" if result["applied"]
                        else "原文已变化或无法写入，请核对后重试。")
             if result["backups"]:
@@ -309,6 +324,7 @@ class Writer:
     def write(self, mode: str, *, node_id: str | None = None, folder: str | None = None,
               sub_folder: str | None = None, content: str | None = None, old_text: str | None = None,
               new_text: str | None = None, expected_hash: str | None = None, request_id: str | None = None,
+              add_relations: Mapping[str, list[str]] | None = None, remove_relations: Mapping[str, list[str]] | None = None,
               allow_shrink: bool = False, **fields) -> WriteResult:
         if mode not in {"create", "append", "patch", "update"}:
             raise WriteError("invalid_mode", "Unsupported write mode")
@@ -316,6 +332,8 @@ class Writer:
             raise WriteError("invalid_content", "Markdown content and patch operands must be strings")
         metadata = _metadata(fields)
         if mode == "create":
+            if add_relations is not None or remove_relations is not None:
+                raise WriteError("invalid_arguments", "新建时直接填写关系字段，add_relations 和 remove_relations 仅用于编辑。")
             if old_text is not None or new_text is not None or expected_hash is not None:
                 raise WriteError("invalid_content", "Creation uses content and optional metadata")
             with self._change():
@@ -327,7 +345,8 @@ class Writer:
         if mode != "patch" and (old_text is not None or new_text is not None) or mode == "patch" and content is not None:
             raise WriteError("invalid_content", "The requested mode does not accept those content arguments")
         with self._change():
-            return self._edit(mode, node_id, content, old_text, new_text, expected_hash, allow_shrink, metadata)
+            return self._edit(mode, node_id, content, old_text, new_text, expected_hash, allow_shrink, metadata,
+                              add_relations=add_relations, remove_relations=remove_relations)
 
     def create_reviewed(self, *, node_id, folder, content, request_id, metadata, review):
         """Check the proposed document under the write lock, after receipt replay."""
@@ -427,12 +446,26 @@ class Writer:
             return self._edit("update", node_id, content, None, None, expected_hash, allow_shrink,
                               _metadata(metadata), review)
 
-    def _edit(self, mode, node_id, content, old_text, new_text, expected_hash, allow_shrink, metadata, review=None):
+    def _edit(self, mode, node_id, content, old_text, new_text, expected_hash, allow_shrink, metadata, review=None,
+              *, add_relations=None, remove_relations=None):
         if not (found := self._find({node_id}).get(node_id)):
             raise WriteError("not_found", "The memory node was not found", id=node_id)
         path, old, previous = found
         expected = content_hash(old)
         self._matches(expected, expected_hash, node_id)
+        additions = _relation_targets(add_relations)
+        removals = _relation_targets(remove_relations)
+        for kind in dict.fromkeys((*additions, *removals)):
+            if kind in metadata:
+                raise WriteError("invalid_arguments", f"{kind} 不能同时整表替换和按 ID 增删。")
+            add = additions.get(kind, ())
+            remove = set(removals.get(kind, ()))
+            if remove.intersection(add):
+                raise WriteError("invalid_arguments", f"{kind} 不能同时新增和移除同一目标。")
+            existing = getattr(previous, kind)
+            merged = tuple(dict.fromkeys(key for key in (*existing, *add) if key not in remove))
+            if merged != existing:
+                metadata[kind] = list(merged)
         _validate_layout(previous.layer, metadata, previous.warnings)
         # A plain note has no header yet. Establish the boundary before an edit
         # can introduce a leading Markdown rule or a YAML example into its body.
@@ -452,7 +485,7 @@ class Writer:
                     and len(_normalize_newlines(content)) < len(_normalize_newlines(previous.body)) * 0.7):
                 raise WriteError("journal_shrink", "Confirm this full replacement with allow_shrink")
             raw = replace_body(raw, content)
-        elif not metadata:
+        elif not (metadata or additions or removals):
             raise WriteError("invalid_content", "Update requires content or metadata")
 
         document = self._parse(raw, path)

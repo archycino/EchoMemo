@@ -1,16 +1,95 @@
-# 专项回归与对照
+# 从源码运行和验证 EchoMemo
 
-[项目首页](../README.md) · [记忆工具](MCP.md)
+这份说明给接手代码、复现问题或核对发布文件的人。只想在 Windows 上使用，请看[部署指南](../DEPLOY.md)。要了解为什么这样设计，先读[三版行囊的例子](../examples/shawujing/README.md)和[开发原则](../AGENTS.md)。
 
-从仓根运行，使用 `uv sync --locked --python 3.12` 准备的虚拟环境。下文 `python` 表示该环境的解释器。评测资料和输出目录放在仓外。先区分工具提供了什么、宿主送到了什么、助手实际做了什么。
+## 从源码运行
+
+Windows 上日常使用可直接走[双击启动和托盘](#从源码双击启动)。下面的前台方式用于观察输出和调试。已有后台时，直接在顶栏切换到示例。需要独占端口调试时，先在托盘退出已有后台。
+
+推荐把源码仓放在 `EchoMemo/Program/`，把日常角色放在同级的 `Data/`。在源码仓根目录 `Program/` 打开 PowerShell，执行下列命令。目录自定时按实际位置修改 `$cfg`。先用 `git rev-parse --show-toplevel`、`git status --short --branch` 确认位置和已有改动。准备好 uv 和 Python 3.12，执行下面的命令。
+
+```powershell
+uv sync --locked --python 3.12
+$cfg = '../Data/demo/shawujing/config.toml'
+Test-Path -LiteralPath $cfg -PathType Leaf
+```
+
+- **返回 `True`**，直接用这份现有配置。保留日常试用产生的改动。
+- **返回 `False`**，先核对是否还有原库。首次使用且目录未占用时，按[示例导入说明](../examples/shawujing/README.md#导入方式)建库，补齐外部参考资料和角色设置。再确认配置文件存在。
+
+```powershell
+uv run --locked echomemo doctor --config $cfg
+uv run --locked echomemo serve --config $cfg
+```
+
+第一条命令应显示所选角色及其实际路径。确认无误、同一工作台尚未启动时，再执行第二条命令。它会在前台运行。使用默认端口时，请在浏览器中打开 [本机工作台](http://127.0.0.1:9726/panel/)。若配置改过端口，用实际端口。同一工作台只启动一个后台。已有服务时先核对工作台的角色清单，在顶栏切到沙悟净即可。若清单已建立而角色还未登记，用「接入已有库」选择原配置。切换页面不会改变聊天绑定。要停止自己刚启动的前台服务，在原终端按 Ctrl+C。
+
+**第一次核对**，先看顶栏角色，再找“行囊”，打开第三版，沿“更新了”回到第二版和第一版。这个检查覆盖了页面、查找和读原文。要证明助手也用到了这些材料，另按[聊天工具示例](MCP.md#从一次回忆开始)核对实际调用。
+
+### 从源码双击启动
+
+在 Windows x64 上，源码仓和解压安装包都把 `EchoMemo.exe` 放在 `Program/`。源码入口从本仓 `.venv/Scripts/` 调用 Python，工作台、托盘和命令共用同一套源文件。发布入口从 `deployment/current.txt` 选择 `app/<版本>/`。构建开关决定使用哪一种方式。发布脚本保持默认构建方式。
+
+在源码仓根目录打开 PowerShell。首次准备需要 uv、Python 3.12 和 .NET Framework 4.x 的 C# 编译器。若工作台资源尚未生成，先在 `web/` 执行 `npm ci` 和 `npm run build`。
+
+```powershell
+uv sync --locked --python 3.12
+.\scripts\build_windows_entry.ps1 -FromSource -OutputPath .\EchoMemo.exe
+```
+
+脚本会先核对虚拟环境是否从当前仓的 `src/echomemo/portable.py` 加载模块。在同一窗口设置以下路径，再使用[部署指南的 PowerShell 调用方式](../DEPLOY.md#powershell-调用方式)定义 `Invoke-EchoMemo`，保留这里的实际目录。
+
+```powershell
+$programDir = (Get-Location).Path
+$root = Split-Path -Parent $programDir
+$dataRoot = Join-Path $root 'Data'
+$exe = Join-Path $programDir 'EchoMemo.exe'
+```
+
+首次使用按[首次安装第 3、4 步](../DEPLOY.md#首次安装)选择个人角色，核对已有配置或建库，绑定后[创建两个快捷方式](../DEPLOY.md#创建快捷方式)。两个图标都打开默认角色。切换到示例即可测试界面。需要接入聊天软件时再完成第 5、6 步。
+
+修改 Python 后从托盘选择「退出 EchoMemo」，再双击快捷方式。修改工作台后在 `web/` 重新构建并刷新页面。更改 C# 或入口图标时先退出托盘，再重建 EXE。移仓或更换虚拟环境时重新核对可编辑安装、默认角色路径和两个快捷方式。`EchoMemo.exe` 与 `deployment/default.json` 留在本机，不提交到仓库。
+
+用 `uv run --locked python -m pytest tests/test_windows_source_entry.py tests/test_windows_entry.py tests/test_startup_shortcut.py tests/test_launcher.py tests/test_portable.py` 覆盖两种入口、无窗口启动、托盘与绑定。实机验收时先用一个快捷方式启动，在工作台切到示例，再从另一个入口打开。核对默认角色、进程和端口，确认没有多启后台。
+
+**托盘点击。** 在通知区域和隐藏图标面板分别核对。左键单击并等过系统双击间隔，菜单和任务栏都不应出现新窗口。左键双击只打开一次工作台。右键单击应在点击处旁边打开菜单，不增加独立的任务栏按钮。在缩放比例不同的屏幕上，重点检查首次打开和换屏后的第一次打开，确认菜单留在点击屏幕的工作区内。
+
+## 从一次使用定位代码
+
+聊天软件调用 MCP，工作台向同一个后台发请求。两条路都要确认目标库。Markdown 是原文，SQLite 存索引和运行记录。遇到“没有记住”时，先查助手有没有收到规则、有没有调用，再查写入回执、落盘原文和新聊天读到的内容。
+
+| 要查的现象 | 先读哪个实现 | 怎样复现或验证 |
+| --- | --- | --- |
+| 工作台和聊天看到不同角色 | [首次登记与清单](../src/echomemo/role_registry.py) · [后台入口](../src/echomemo/launcher.py) | [安装与角色隔离](#安装与角色隔离) |
+| 没唤醒，或唤醒后没有查证 | [规则](../src/echomemo/installer.py) · [简报](../src/echomemo/briefing.py) · [工具入口](../src/echomemo/mcp_server.py) | [查阅指引与回归](#查阅指引与回归) |
+| 只能查到旧安排 | [索引](../src/echomemo/indexer.py) · [检索排序](../src/echomemo/scorer.py) · [工具服务](../src/echomemo/service.py) | [折岸固定样例](../examples/fold/README.md) · [检索基准](#检索基准) |
+| 外部手改后不能保存，或中途断线 | [写入](../src/echomemo/writer.py) · [恢复](../src/echomemo/recovery.py) · [历史](../src/echomemo/history.py) | [文本搬移和读写](#文本搬移和读写) |
+| 改动工作台、撤回或共享 | [前端](../web/) · [工作台接口](../src/echomemo/panel.py) | [工作台回归](WORKBENCH.md#开发与回归) |
+| 检查可选功能或包内容 | [线索学习](#线索学习实验) · [向量检索](#可选向量检索的隔离对照) | [发布文件核对](#发布文件核对) |
+
+## 选择验证范围
+
+日常看界面沿用沙悟净。测试改写、删除、中断、共享和多角色时使用临时库。结果、日志与原文副本留在仓外。下面 `python` 表示已激活的项目虚拟环境解释器，未激活时在命令前加 `uv run --locked`。
+
+| 目标 | 在哪里运行什么 | 通过意味着什么 |
+| --- | --- | --- |
+| 快速核对示例 | 仓根 `uv run --locked pytest -q tests/test_import_text.py -k shawujing` | 新库导入 64 篇，16 个主题，能读回三版行囊和外部引用 |
+| 检查六个工具和写后重连 | 仓根 `uv run --locked python -X utf8 scripts/check_lookup.py` | 临时库里的固定调用能查到原文，保存后新进程能再读 |
+| 引擎回归 | 仓根 `uv run --locked pytest -q` | 对照结果分别记录通过、失败和跳过项 |
+| 修改界面后 | 用 Node.js 和 npm，在 `web/` 首次准备依赖用 `npm ci`，随后 `npm run build` 和 `npm test -- --workers=1` | 类型检查和构建生成 `src/echomemo/static/`，Playwright 用临时角色检查页面。默认使用本机 Chrome |
+| 验证助手的实际判断 | 在目标聊天软件开新会话，按[首次安装第 6 步](../DEPLOY.md#首次安装)操作 | 逐项记录规则是否送达、实际查读、回答依据和遗漏。固定脚本无法代替这一步 |
+
+至少保留一条普通用例和一条以前失败的用例。例如正常查到第三版，再查一个只有第二版能解释的原因。比较时保留未调用、退步和不确定的结果。查阅、写后复问和整理分别记录。
 
 ## 安装与角色隔离
 
-在临时数据根运行 `python -m pytest tests/test_portable.py tests/test_launcher.py tests/test_panel_actions.py`。核对首次绑定装好独立示例，旧双角色后台能用无参数入口打开，首次部署登记不同层级、环境的库和指定的外部旧库。重启时读取已有清单。用两套固定 MCP 参数并行写入同名原文，再分别查读和检查落盘位置。错误的库 ID 必须被拒绝。
+在仓库根目录运行 `python -m pytest tests/test_portable.py tests/test_launcher.py tests/test_panel_actions.py`。这些用例自行建立临时数据目录。核对首次绑定装好独立示例，旧双角色后台能用无参数入口打开，首次部署登记不同层级、环境的库和指定的外部旧库。重启时读取已有清单。用两套固定 MCP 参数并行写入同名原文，再分别查读和检查落盘位置。错误的库 ID 必须被拒绝。
 
 在 `web/` 运行 `npm run build` 和 `npx playwright test profiles.spec.mjs`。只传主配置启动，在同一页面切到沙悟净，核对 64 篇记忆。从示例页新建角色，确认落在 `profiles/`。另一窗口手动接入已有库后，原窗口应看到它并保留当前选择。
 
 ## 文本搬移和读写
+
+用临时角色重放一次日常整理。给较早的日记补关键词，确认维护日刷新、事件日和唤醒里的近期顺序不变。检查同日、无事件日、未来日期和跨午夜建角。给已有多条关系的记忆按编号增加一条，精读新旧两端，预览撤回后在副本执行并逐字节比对。只填词条也应能按完整词条找到原文。用真实聊天软件验收时分别记录问题、实际查词、打开的原文和最终答复。只看检索名次无法判断是否答对。
 
 写入中断专项运行 `python -m pytest tests/test_interrupted_writes.py tests/test_writer_recovery.py tests/test_history.py tests/test_trash.py`。先核对普通追加和重开，再让编辑器在移开原文前、原位置空出后分别保存。既查磁盘上的每个版本，也查最后的索引、历史、事务号和重试收据。测试批量中断时，分别验证自动续写和手动停止，确认前一篇不会被重复修改，后一篇不会在停止后补写。
 
@@ -22,11 +101,13 @@
 
 查阅回归运行 `python -X utf8 scripts/check_lookup.py --lookup-only`。临时折岸 C 库通过真实 stdio 检查主题、成员、按词查找、按编号打开、参数纠错和 360 篇分页，逐个比对源文件编号。省略该选项还会在临时库写一篇并重连复问，分页共 361 篇。
 
-主动记录按[折岸复问方法](../examples/fold/主动回忆.md#没有说记住时会不会写)验收。分别看宿主加载的规则、助手有无调用、文件实际变化和新会话采用的依据。完整与精简规则共用 `installer.py` 的记录指引。MCP 初始化说明也提示主动记录和禁写。助手决定何时写，服务不读取整段对话代做判断。
+在沙悟净示例副本中核对宿主收到的 `memory_recall` 原始文本。搜“干粮旧额”应能沿 `supplements` 找到冬行新定额的日期和摘要。加 `date_to="2025-12-31"` 时，更新预览应消失。搜“补给”让新旧两篇同页，或直接精读旧篇，检查没有重复的新版摘要。再搜“行囊与庶务总管”，核对 `topic`、`node_id` 和事件日期。用“我血型是什么”和“金箍棒多重”对照放宽拆词，后者可读兵器清册核实重量。单凭 `match_mode` 无法判定有没有答案。评分和排序另看工作台或 `tests/test_scorer.py`。
+
+主动记录按[折岸复问方法](../examples/fold/主动回忆.md#没有说记住时会不会写)验收。分别看宿主加载的规则、助手有无调用、文件实际变化和新会话采用的依据。完整与精简规则共用 `installer.py` 的记录指引。助手决定何时写，服务不读取整段对话代做判断。
 
 记录与管理回归运行 `python -m pytest tests/test_trash.py tests/test_mcp_service.py tests/test_manage.py tests/test_writer_recovery.py tests/test_panel_actions.py tests/test_sharing.py`。先核落盘和重开后的查询，再用真实宿主换会话复问。分别留存未调用、被拒后重试、实际采用和遗漏。核共享时要从接收方再查一次。工作台和普通写入共用 `share_changes.py` 的受众计算。
 
-当前后台路径为 v10。涉及提交语义或权限的变更要检查新客户端连旧后台时能否在执行前停止。升级同时重启后台与 MCP，重装实际使用的完整或精简宿主规则。MCP 创建主题传 `folder="00_Topics"`。内部文件类型和工作台表单仍有 `layer`。
+当前客户端与后台使用 v10 协议。涉及提交语义或权限的变更要检查新客户端连旧后台时能否在执行前停止。升级后重启后台并重连 MCP，规则是否要更新按[对应版本说明](../DEPLOY.md#升级与回退)处理。MCP 创建主题传 `folder="00_Topics"`。内部文件类型和工作台表单仍有 `layer`。
 
 ### 查阅指引与回归
 
@@ -40,10 +121,10 @@
 
 ## 检索基准
 
-在 PowerShell 中先设置 `$local = '../EchoMemoLocal'`。
+在 PowerShell 中选一个未使用的仓外目录。`verify_m1.py` 检查读写、索引和监听，`verify_m2.py` 检查召回、唤醒和整理。文件名中的编号来自早期开发阶段，这两项仍在使用。
 
 ```powershell
-$case = Join-Path $local dev/benchmark-input
+$case = Join-Path ([System.IO.Path]::GetTempPath()) ("benchmark-" + [guid]::NewGuid().ToString('N'))
 uv run python scripts/make_benchmark_fixture.py $case
 uv run python scripts/verify_m1.py $case
 uv run python scripts/verify_m2.py $case --samples 3
@@ -51,7 +132,7 @@ uv run python scripts/eval_recall_benchmark.py freeze $case "$case/questions.jso
 uv run python scripts/eval_recall_benchmark.py run $case "$case/freeze.json" "$case/report.json" "$case/host-packet.json"
 ```
 
-真实评测的 `host-packet.json` 含证据正文，所有产物都应留在仓外。提交或打包前，确认文件清单里没有真实评测数据。虚构评测验证方法，结果不能代表个人记忆的召回质量。
+`report.json` 是检索结果，`host-packet.json` 是给聊天软件的材料。这两份文件无法证明助手实际读懂了内容。真实评测的 `host-packet.json` 含证据正文，所有产物都应留在仓外。提交或打包前，确认文件清单里没有真实评测数据。虚构评测验证方法，结果不能代表个人记忆的召回质量。
 
 ## 线索学习实验
 
@@ -59,7 +140,14 @@ uv run python scripts/eval_recall_benchmark.py run $case "$case/freeze.json" "$c
 
 `web/ReadingPaths.tsx` 调用工作台的 `reading-paths` 和 `reading-paths/save`。角色和配置指纹沿用面板校验，设置另用 revision 防止旧窗口覆盖。MCP 在线和离线路径共用 `src/echomemo/reading_store.py`，算法在 `src/echomemo/reading_paths.py`。关闭时不学习。角色复制不带这份实验数据库，整目录备份会包含它。
 
-`.venv/Scripts/python scripts/eval_reading_paths.py result.json` 在临时折岸 C 副本比较八组策略。安装 Codex CLI 后可运行 `.venv/Scripts/python scripts/probe_reading_paths.py --minimum 2 --out probe.json` 验证固定动作和恢复。两条命令请指定新输出文件。专用探针使用自己的临时接口，实际面板到 MCP 的联测见 `tests/test_mcp_service.py::test_panel_controls_real_mcp_reading_paths`，算法测试见 `tests/test_reading_paths.py`，浏览器操作见 `web/panel.spec.mjs`。运行这些验证不会开启正式角色的开关。
+在仓根用临时折岸 C 副本比较八组策略。输出文件放在系统临时目录。
+
+```powershell
+$trial = Join-Path ([System.IO.Path]::GetTempPath()) ("reading-" + [guid]::NewGuid().ToString('N'))
+uv run --locked python scripts/eval_reading_paths.py "$trial-result.json"
+```
+
+安装 Codex CLI 后可在同一终端运行 `uv run --locked python scripts/probe_reading_paths.py --minimum 2 --out "$trial-probe.json"` 验证固定动作和恢复。专用探针使用自己的临时接口，实际面板到 MCP 的联测见 `tests/test_mcp_service.py::test_panel_controls_real_mcp_reading_paths`，算法测试见 `tests/test_reading_paths.py`，浏览器操作见 `web/panel.spec.mjs`。运行这些验证不会开启正式角色的开关。
 
 验证线索学习时，给每个问题复制同一份训练结束后的角色库，保留库身份和学习状态。普通角色复制会跳过学习库。每题单独运行，避免答案影响下一题。核对 `memory_read` 返回的 `previously_read_after` 和 `reading_hint` 是否一起出现，再查宿主实际收到什么、随后打开哪篇、回答依据在哪。唤醒和目录也可能先给过标题。仅看到建议不能算采用，采用后也要和关闭组比较。普通查阅回归、固定动作和自主追读分开记录。
 
@@ -82,8 +170,37 @@ python -m pytest tests/test_semantic_trial.py tests/test_shared_query.py
 
 核对向量授权时，用临时角色和模拟接口分别检查保存前失败、保存后索引超时、换模型和关闭时旧缓存被占用。对照磁盘上的授权、工作台状态及模拟接口实际收到的批次。用 `tests/test_atomic.py` 检查刷新到磁盘失败时保留旧文件，用 `web/vector-settings.spec.mjs` 检查丢失回执后只重读配置。
 
+## 增量更新
+
+Windows 完整安装和工作台更新都取自公开 `main` 上同一个 `vX.Y.Z` 标签。GitHub Release 提供完整 ZIP、校验文件和配套的 `EchoMemo-windows-x64.json`。Python 和第三方依赖随 ZIP 交付，增量更新在本机复用兼容的运行环境。发布不需要维护第二条 Git 历史。
+
+### 发布一次新版本
+
+1. 在原工程按三段数字递增 `pyproject.toml` 的版本，用 `uv lock` 更新锁文件，从 `web/` 构建前端并测试。在独立的公开仓副本中接续已有 `main`，只提交审核过的源码、内置资源和构建输入。若用临时分支整理，先把本地 `main` 快进到审核过的提交。核对差异、作者和公开邮箱，再在该提交上创建与版本相符的本地标签，例如 `git tag v0.6.0`。保留本机开发仓和它的历史。
+2. 从原工程构建到仓外新目录。命令中的公开仓路径指向上一步的本地副本。打包会核对该仓的 `main` 顶端、版本标签、构建输入和随包应用文件，不改动 Git 引用。省略 `--public-repo` 和 `--release-note` 只生成禁用更新的本地试用包。
+
+   ```powershell
+   uv run --locked python scripts/build_windows_bundle.py --output-dir <新目录> --public-repo <公开仓副本> --release-note "本次更新说明"
+   ```
+
+3. 将 ZIP、同名 `.sha256` 和 JSON 作为同一次构建验收。核对 JSON 与 ZIP 内 `app/<版本>/release.json` 逐字节一致。用隔离库分别测试新装和从上一个已发布版本升级，核对程序文件、库 ID、默认绑定、原文、MCP 参数、后台切换和再次检查。核对失败回退。实际发布前检查公开文件和更新说明。
+4. 获得发布授权后，从公开仓副本复核远端 `main` 未变，只推送该分支和对应标签，例如 `git push --atomic origin main refs/tags/v0.6.0`。在同一标签下创建 GitHub Release 草稿，上传三个文件，核对附件名称、大小和 SHA-256 后发布为最新正式版。保留已发标签和历史。草稿、预发布和单独的源码提交不会触发更新。
+5. 从 GitHub 重新取回公开提交和附件，确认 `releases/latest` 指向该标签，下载文件与本地候选一致，公开源码能还原清单内的应用文件。用已安装的 Windows 包再检查一次版本。首次接入的 0.6.0 需要从公开的 0.5.8 走完整包升级，另用隔离的模拟发行版验证增量路径，分别记录结果。
+
+### 客户端验证
+
+只有原生 Windows 发行入口启动的默认后台才注册检查和安装接口。源码入口会清除发行标志，后台还会核对解释器、模块路径、目录、清单和默认绑定。用 `uv run --locked python -m pytest tests/test_updates.py tests/test_windows_source_entry.py` 检查开发目录保护、本地修改、跨版更新、标签变化和回退。
+
+默认后台启动时异步查询一次 GitHub 最新正式 Release。发现更高版本时，核对 ZIP、校验文件和更新清单是否均已上传，再读取清单。结果只留在本次后台内存中。工作台从本机读取状态，在「设置」和「软件更新」上提示新版。手动检查会刷新结果。用隔离后台核对检查进行中仍能访问工作台，检查失败可手动重试，开发版启动时不联网检查，刷新和多窗口不会重复检查。发现不兼容的新版时应提示使用完整包。仅检查不得启动安装进程或写入更新任务。
+
+用户确认后重新核对清单，从本机程序和公开提交建立临时仓，用 Dulwich 获取该标签的增量。若 `main` 已经前进，再通过 GitHub 比较对应提交的祖先关系。只按标签下的源码路径还原应用文件，安装元数据取自同一份清单。新目录的 SHA-256 和启动检查通过后再切换。直接在运行目录执行 pull 遇到 Windows 入口锁可能先删掉旧资源。启动失败尝试恢复版本指针和旧后台。入口、运行环境、协议或索引格式不兼容时改用完整包。
+
 ## 发布文件核对
 
+每次把候选包放在仓外的新目录，例如 `../Releases/<版本>/<本次构建>/`。验收副本和备份放在 `Data/` 外，避免首次登记时误接入同名旧库。记下源码提交和未提交的输入文件、Windows ZIP 整包 SHA-256、各项实测结果和部署范围。两份文件即使版本号相同，也要按各自的散列区分。验收过的原包、校验文件和记录保留原样。
+
 Windows ZIP 与源码包共用 [MANIFEST.in](../MANIFEST.in) 中的沙悟净清单。增删公开文件时同步维护清单，每行一个文件，日记日期后的空格用 `?` 表示。折岸评测材料另列，只进源码包。引擎收录 `src/echomemo/` 顶层 Python 模块。工作台资源范围在 [pyproject.toml](../pyproject.toml) 中，新增资源类型或调整构建文件名时一并核对。
+
+[首页](../README.md)的横幅和截图也要在清单中逐个列出。换图时同步更新 `docs/images/` 和清单。用 `python -m pytest tests/test_source_docs.py` 核对引用和文件，再解开新构建的源码包，在解压目录重跑该测试并检查首页、指南和示例的本地链接。
 
 先在 `web/` 运行 `npm run build`。用 `tests/test_windows_bundle.py` 检查误放的角色、记忆、缓存、日志和数据库文件，保留 Python 的 `LICENSE.sqlite.txt`。从同一工作树构建到仓外新目录，核对源码包、wheel 和 Windows ZIP 的清单与原件。Windows 脚本在生成校验文件前复查 ZIP 条目。文件名检查无法判断公开文件的正文是否适合分享，发布前仍需审阅实际改动。

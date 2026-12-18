@@ -1,6 +1,7 @@
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -202,8 +203,16 @@ def test_live_role_switches_without_reconnect(panel, monkeypatch):
         def recall(**kw):
             return compact_recall(dispatcher.call("memory_recall", dict(queries=["destination"], method="vector") | kw))
 
-        boot = dispatcher.call("memory_boot", {})
-        assert boot.split("<inner_memory>\n")[1].split("\n\n")[0] == config.persona.opening
+        def check_boot():
+            # Both searchable notes lack dates. Only the dated opening belongs in this briefing.
+            before = datetime.now(UTC).date()
+            boot = dispatcher.call("memory_boot", {})
+            assert boot in {
+                f"<inner_memory>\n{config.persona.opening}\n当前日期：{day}（UTC）\n</inner_memory>"
+                for day in (before, datetime.now(UTC).date())
+            }
+
+        check_boot()
         assert not post().json()["enabled"]
         with pytest.raises(WriteError, match="^本角色未启用向量。$"):
             recall()
@@ -218,19 +227,19 @@ def test_live_role_switches_without_reconnect(panel, monkeypatch):
         if key:
             assert key not in response.text
             assert key not in (vector_settings.directory(config) / "settings.json").read_text()
-        enabled_boot = dispatcher.call("memory_boot", {})
-        assert enabled_boot == boot and enabled_boot.endswith("</inner_memory>")
+        check_boot()
         before = len(sent)
-        assert recall(method="keyword", queries=["Old"])["hits"][0]["id"] == "long"
+        assert recall(method="keyword", queries=["Old"])["hits"][0]["node_id"] == "long"
         assert dispatcher.call("memory_browse", {"topics_only": False})["catalog"]
         with pytest.raises(WriteError):
             recall(scope="all")
         assert len(sent) == before
         first = recall(top_k=1)
-        assert first["method"] == "vector" and first["hits"][0]["id"] == "long"
+        assert first["method"] == "vector" and first["hits"][0]["node_id"] == "long"
+        assert "id" not in first["hits"][0] and "date" not in first["hits"][0]
         assert len(first["hits"]) == 1
         page = dict(top_k=1, offset=1, vector_page=first["vector_page"])
-        assert recall(**page)["hits"][0]["id"] == "other"
+        assert recall(**page)["hits"][0]["node_id"] == "other"
         before = len(sent)
         for changed in (dict(queries=["renamed"]), dict(context_hints=["new clue"])):
             with pytest.raises(WriteError) as expired:
@@ -238,9 +247,9 @@ def test_live_role_switches_without_reconnect(panel, monkeypatch):
             assert expired.value.code == "vector_page_expired"
         assert len(sent) == before
         dispatcher.call("memory_read", {"node_id": "other"})
-        assert recall(**page)["hits"][0]["id"] == "other"
+        assert recall(**page)["hits"][0]["node_id"] == "other"
         current = dispatcher.call("memory_read", {"node_id": "long"})
-        assert recall(**page)["hits"][0]["id"] == "other"
+        assert recall(**page)["hits"][0]["node_id"] == "other"
         assert sent[before:] == [["destination"], ["destination"]]
         first_after_read = recall(top_k=1)
         assert first_after_read["vector_page"] == first["vector_page"]
@@ -252,11 +261,11 @@ def test_live_role_switches_without_reconnect(panel, monkeypatch):
         monkeypatch.setattr(httpx, "post", embed)
         moved = dispatcher.call("memory_manage", dict(action="trash", node_id="long",
             expected_hash=current["content_hash"], reason="检查旧向量"))
-        assert "long" not in {hit["id"] for hit in recall()["hits"]}
+        assert "long" not in {hit["node_id"] for hit in recall()["hits"]}
         dispatcher.call("memory_manage", dict(action="trash_restore", entry_id=moved["entry_id"],
             expected_hash=current["content_hash"]))
         wait_for(lambda: post().json()["ready"] and post().json()["indexed"] == 2)
-        assert recall(top_k=1)["hits"][0]["id"] == "long"
+        assert recall(top_k=1)["hits"][0]["node_id"] == "long"
         path = config.memory.memory_dir / "02_Notes/long.md"
         path.write_text("---\nid: long\ntitle: Old\n---\nChanged", encoding="utf8")
         wait_for(lambda: any("Changed" in t for batch in sent for t in batch) and post().json()["ready"])
@@ -279,14 +288,14 @@ def test_live_role_switches_without_reconnect(panel, monkeypatch):
         assert failure.value.code == "vector_unavailable"
         assert str(failure.value) == "向量接口请求超时。"
         assert post().json()["error"]
-        assert dispatcher.call("memory_boot", {}) == boot
-        assert recall(method="keyword", queries=["Old"])["hits"][0]["id"] == "long"
+        check_boot()
+        assert recall(method="keyword", queries=["Old"])["hits"][0]["node_id"] == "long"
         monkeypatch.setattr(httpx, "post", embed)
         assert recall()["method"] == "vector"
         assert not post().json()["error"]
         assert post("disable").is_error
         assert not post("disable", revision=state["revision"]).json()["enabled"]
-        assert "未启用" not in dispatcher.call("memory_boot", {})
+        check_boot()
         with pytest.raises(WriteError, match="^本角色未启用向量。$"):
             recall()
         with pytest.raises(WriteError) as expired:
@@ -646,6 +655,7 @@ def test_vector_paging_uses_current_scores_after_reading_a_tied_item(panel, monk
         service.memory_read("other")
         live_page = service.memory_recall(**query, **first["next"])
         assert [hit["id"] for hit in live_page["hits"]] == ["long"]
+        assert "next" not in live_page and live_page["vector_page"] == first["vector_page"]
         assert sent[before:] == [["query"]]
         # A grant can stay enabled while its published cache is removed.
         vector_settings.cache(vector_settings.directory(config), state).unlink()

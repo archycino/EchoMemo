@@ -56,7 +56,7 @@ def test_combined_question_bank(fold):
 def test_fold_terminal_delivery_and_scope(fold, tmp_path):
     from echomemo.mcp_server import compact_recall
 
-    pages = {}
+    raw_pages = {}
     for variant in ("full", "local-gap", "foreign"):
         stage = tmp_path / variant
         entries, _ = fold.build(stage, "C", variant)
@@ -65,34 +65,44 @@ def test_fold_terminal_delivery_and_scope(fold, tmp_path):
         writer = fold.isolated_writer(stage, workspace)
         fold.verify_index(writer, entries)
         with fold.EchoMemoService(writer.config, writer.modules) as service:
-            def recall(term, **opts):
-                return compact_recall(service.memory_recall(
-                    queries=[term], scope="self", record_usage=False, **opts))
+            def search(term, **opts):
+                return service.memory_recall(queries=[term], scope="self", record_usage=False, **opts)
 
-            pages[variant] = recall("紫帆" if variant == "foreign" else "铜铃", top_k=1)
+            raw_pages[variant] = search("紫帆" if variant == "foreign" else "铜铃", top_k=1)
             if variant != "full":
                 continue
+
+            def recall(term, **opts):
+                return compact_recall(search(term, **opts))
+
             for term, hit, peer in (("馆务", "X04", "X05"), ("票桌", "X05", "X04")):
                 single = recall(term, top_k=1)
-                assert [row["id"] for row in single["hits"]] == [hit]
+                assert [row["node_id"] for row in single["hits"]] == [hit]
                 assert "supplements" not in single
                 read = service.memory_read(hit, record_usage=False)
                 assert "contradicts" not in read
                 assert peer not in {r["id"] for r in read.get("related", [])}
-            page = pages[variant]
-            assert [h["id"] for h in page["hits"]] == ["P01"]
+            page = compact_recall(raw_pages[variant])
+            assert [h["node_id"] for h in page["hits"]] == ["P01"]
             assert page["hits"][0]["latest_ids"] == ["P03"]
             assert any(r["id"] == "P02" for r in page["hits"][0]["related"])
             assert page["supplements"][0]["id"] == "P03"
+            assert page["supplements"][0]["date"] == "2023-04-09"
             assert "侧门" in page["supplements"][0]["summary"]
             assert service.memory_read("P01", record_usage=False)["supplements"] == page["supplements"]
+            direct = recall("改期", top_k=1)
+            assert [h["node_id"] for h in direct["hits"]] == ["P02"]
+            assert direct["supplements"] == [
+                dict(page["supplements"][0], links=[dict(via="P02", reason="latest_update")])
+            ]
+            assert "supplements" not in service.memory_read("P02", record_usage=False)
             assert "supplements" not in recall("铜铃", offset=1, top_k=1)
             assert "P01" not in str(recall("铜铃", folder="03_Journal"))
             assert "supplements" not in recall("花格窗", topics=["T01"])
-    mixed = compact_recall(dict(pages["local-gap"], shared=[pages["foreign"]]))
-    assert "supplements" not in mixed
-    assert "P03" not in str(mixed["hits"])
-    assert mixed["shared"][0]["hits"][0]["id"] == "P03"
+    mixed = compact_recall(dict(raw_pages["local-gap"], shared=[raw_pages["foreign"]]))
+    assert [(s["id"], s["date"]) for s in mixed["supplements"]] == [("P02", "2023-03-15")]
+    assert "P03" not in str(mixed["hits"] + mixed["supplements"])
+    assert mixed["shared"][0]["hits"][0]["node_id"] == "P03"
 
 
 @pytest.mark.parametrize("variant,count", [
@@ -114,8 +124,12 @@ def test_variants(fold, tmp_path, variant, count):
                 assert "cycle" in evolution["warnings"]
             if variant == "wide":
                 assert "branching" in evolution["warnings"]
+                assert len(result["supplements"]) == 65
+                assert sum("summary" in s for s in result["supplements"]) == 8
+                assert sum(s.get("summary_omitted", False) for s in result["supplements"]) == 57
             else:
                 assert not evolution.get("latest_candidates")
+                assert "supplements" not in result
     if variant == "dream":
         assert ("X02","T04","topics") in edges
         assert not any(src == "X03" and kind == "topics" for src, _, kind in edges)

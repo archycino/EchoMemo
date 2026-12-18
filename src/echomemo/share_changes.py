@@ -12,7 +12,7 @@ from .share_store import ShareStore
 
 
 NEWLY_READABLE = "新增可读"
-_BINDING_ERRORS = (ConfigError, LibraryStateError, OSError, WriteError, sqlite3.Error)
+_BINDING_ERRORS = (ConfigError, IndexErrorState, LibraryStateError, OSError, WriteError, sqlite3.Error)
 
 
 def _member(doc):
@@ -117,6 +117,15 @@ class SharingImpact:
                 after.pop(node, None)
             else:
                 after[node] = _member(doc)
+        # A missing or temporarily unreadable topic suspends its grants. Joining it
+        # now would silently expose the new member as soon as the topic reappears.
+        suspended = {g.node_id for g in self.rules if g.scope == "topic" and not _is_topic(after.get(g.node_id))}
+        if suspended:
+            for node in affected:
+                current = after.get(node)
+                previous = self.before.get(node)
+                if current and suspended.intersection(current.topics).difference(previous.topics if previous else ()):
+                    raise WriteError("conflict", "要加入的共享主题暂不可用，请先恢复主题并核对共享范围，或撤销相应授权。")
         candidates = set(affected)
         for node in affected & self.targets:
             if _is_topic(after.get(node)) != _is_topic(self.before.get(node)):

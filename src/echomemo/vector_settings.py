@@ -342,7 +342,8 @@ def recall(service, request, page):
                                            include_next_offset=True)
             if lagging:
                 result["vector_notice"] = "向量索引尚未同步，新增或修改的记忆可能未命中。"
-            if result.get("next_offset") is not None:
+            # The workbench can page backwards from the last page as well.
+            if request["offset"] or result.get("next_offset") is not None:
                 result["vector_page"] = page_token(revision)
         index.guard()
         if not lagging:

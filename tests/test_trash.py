@@ -85,6 +85,34 @@ getattr(MemoryManager(w),args.pop('action'))(**args)
 
 
 @pytest.mark.parametrize("restore", [False, True])
+def test_editor_save_after_disk_change_is_not_a_success_receipt(library, restore):
+    with EchoMemoService(*library) as s:
+        n = create(s)
+        path = s.writer.root / n["rel_path"]
+        original = path.read_bytes()
+        args = dict(action="trash", node_id=n["id"], expected_hash=n["content_hash"], reason="核对")
+        if restore:
+            moved = s.memory_manage(**args)
+            args = dict(action="trash_restore", entry_id=moved["entry_id"], expected_hash=n["content_hash"])
+
+        def edit(phase, *_):
+            if phase == "file_replaced":
+                path.write_bytes(original + b"\nAnother editor.")
+
+        s.writer.store.checkpoint = edit
+        with pytest.raises(WriteError) as error:
+            s.memory_manage(**args, request_id="changed-before-index")
+        assert error.value.code == "conflict"
+        assert error.value.details["applied"] == [n["rel_path"]]
+        status = s.writer.transaction_status(error.value.tx_id)
+        assert status["state"] == "conflict" and status["applied"] == [n["rel_path"]]
+        assert s.writer.store.receipt("changed-before-index") is None
+        assert path.read_bytes() == original + b"\nAnother editor."
+        entry, = s.memory_manage("trash_list")["entries"]
+        assert s.memory_manage("trash_read", entry_id=entry["entry_id"])["markdown"] == original.decode()
+
+
+@pytest.mark.parametrize("restore", [False, True])
 def test_request_with_recorded_conflict_cannot_be_applied_again(library, restore):
     with EchoMemoService(*library) as s:
         note = create(s)

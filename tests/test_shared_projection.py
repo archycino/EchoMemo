@@ -98,12 +98,15 @@ def test_projection_matches_visible_ranking_and_exposes_only_current_page(tmp_pa
         visible = SharedProjection(indexer, db)
         whole = visible.recall(**arguments)
         assert whole == {**expected, "next_offset": None}
+        assert "supplements" not in whole
         first = visible.recall(top_k=1, **arguments)
         assert [hit["id"] for hit in first["hits"]] == ["new"]
+        assert "supplements" not in first
         assert first["next_offset"] == 1
         assert first["topic_overviews"] == []
         second = visible.recall(top_k=1, offset=first["next_offset"], **arguments)
         assert [hit["id"] for hit in second["hits"]] == ["old"]
+        assert [(s["id"], s["date"]) for s in second["supplements"]] == [("new", "2026-12-04")]
         assert [topic["id"] for topic in second["topic_overviews"]] == ["drawer"]
         assert second["next_offset"] is None
         assert visible.read("old")["superseded_by"][0]["id"] == "new"
@@ -116,20 +119,31 @@ def test_literal_han_section_and_scoped_followup(tmp_path, role_config_path):
     config = load_config(role_config_path(tmp_path))
     with EchoMemoService(config, load_modules(config)) as service:
         old = service.memory_write("create", title="海边", summary="散步记录", keywords=["海岸"],
-                                   content="## 散步\n沿木栈道返回。")
+                                   content="## 散步\n沿木栈道返回。", date="2026-12-02")
         new = service.memory_write("create", title="绕行", summary="入口调整", keywords=["入口"],
-                                   content="改从北门进。", updates=[old["id"]])
+                                   content="改从北门进。", updates=[old["id"]], date="2026-12-03..2026-12-04")
         page = compact_recall(service.memory_recall(queries=["道"], scope="self"))
         hit, = page["hits"]
+        assert hit["node_id"] == old["id"]
         assert hit["section_idx"] == 0 and "栈道" in hit["snippet"]
         assert hit["related"][0]["id"] == new["id"]
         assert hit["related"][0]["status"] == "active"
         assert hit["version_warnings"] == ["partial_update"]
         assert json.dumps(hit).count(new["id"]) == 1
+        assert page["supplements"] == [
+            dict(id=new["id"], title="绕行", status="active", summary="入口调整", date="2026-12-03..2026-12-04",
+                 links=[dict(via=old["id"], reason="latest_update")])
+        ]
+        detail = service.memory_read(old["id"], section_idx=0)
+        assert detail["related"][0]["summary"] == "入口调整"
+        assert "supplements" not in detail
         with service.writer.read_snapshot() as db:
             restrict(db, [old["id"]])
             projected = SharedProjection(service.indexer, db)
-            assert "related" not in projected.recall(queries=["道"], now=NOW)["hits"][0]
+            filtered = projected.recall(queries=["道"], now=NOW)
+            assert "related" not in filtered["hits"][0]
+            assert "supplements" not in filtered
+            assert new["id"] not in str(filtered)
             assert "related" not in projected.read(old["id"])
 
 
@@ -148,9 +162,9 @@ def test_each_hit_keeps_all_direct_paths_and_read_adds_summaries(tmp_path, role_
         add("later", updates=["alpha"], extends=["alpha", "beta"])
         add("extra", derives=["alpha"])
         add("another", extends=["alpha"])
-        add("indirect", updates=["later"])
+        add("indirect", updates=["later"], date="2026-12-04")
         page = compact_recall(service.memory_recall(queries=["alpha", "beta"], scope="self"))
-        hits = {h["id"]: h for h in page["hits"]}
+        hits = {h["node_id"]: h for h in page["hits"]}
         links = hits["alpha"]["related"]
         assert {r["id"] for r in links} == {"beta", "later", "extra", "another"}
         assert links[0] == dict(id="later", title="later", status="active", relation="updated_by",
@@ -160,7 +174,7 @@ def test_each_hit_keeps_all_direct_paths_and_read_adds_summaries(tmp_path, role_
         assert all("summary" not in r for r in links)
         read = service.memory_read("alpha")["related"]
         assert read == [dict(r, summary="概要 " + r["id"]) for r in links]
-        supplement = dict(id="indirect", title="indirect", status="active", summary="概要 indirect",
+        supplement = dict(id="indirect", title="indirect", status="active", summary="概要 indirect", date="2026-12-04",
                           links=[dict(via="alpha", reason="latest_update")])
         assert page["supplements"] == [supplement]
         assert service.memory_read("alpha")["supplements"] == [supplement]
@@ -213,10 +227,11 @@ def test_terminal_preview_budget_and_merged_paths(tmp_path, role_config_path):
     with indexer.snapshot() as db:
         restrict(db, links)
         view = SharedProjection(indexer, db)
-        page = view.recall(queries=["first", "second"], now=NOW, top_k=2)
+        page = view.recall(queries=["first", "second", "bridge"], now=NOW, top_k=3)
         cards = page["supplements"]
         assert len(cards) == 10
-        assert all({link["via"] for link in c["links"]} == {"first", "second"} for c in cards)
+        assert all({link["via"] for link in c["links"]} == {"first", "second", "bridge"} for c in cards)
+        assert all("date" not in c for c in cards)
         assert all(c["summary"] == "长" * 159 + "…" for c in cards[:8])
         assert all(c["summary_omitted"] for c in cards[8:])
         assert view.read(cards[-1]["id"])["summary"] == "长" * 180

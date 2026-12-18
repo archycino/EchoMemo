@@ -14,7 +14,7 @@ from .atomic import replacement
 from .config import Config, PersonaConfig
 from .identity import parse_signature, settings_fingerprint
 from .modules import STATUS_LABELS
-from .models import Layer, PinMode, activity_date
+from .models import Layer, PinMode, activity_date, estimate_tokens
 from .errors import IndexErrorState
 from .recovery import RecoveryPending, changed_memory_paths, has_local_database, verify_database_identity, verify_index_format
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .writer import Writer
 
 
-_RENDERER_VERSION = 16
+_RENDERER_VERSION = 18
 
 @dataclass(frozen=True, slots=True)
 class BriefingResult:
@@ -47,6 +47,7 @@ class _Node:
     importance: int
     raw_date: str
     activity: date
+    recent_day: date | None
     glossary: tuple[str, ...]
     body: str
     module_type: str
@@ -61,11 +62,6 @@ class _Node:
         return self.pinned == "pinned" or (self.pinned == "false" and self.status != "archived")
 
 
-def estimate_tokens(text: str) -> int:
-    """Count UTF-8 bytes in groups of three, including all markup."""
-    return (len(text.encode("utf-8")) + 2) // 3
-
-
 def _wrap(tag: str, chunks: list[str]) -> str:
     return f"<{tag}>\n" + "\n\n".join(chunks) + f"\n</{tag}>"
 
@@ -77,6 +73,8 @@ def _mark_archived(label: str, status: str) -> str:
 def _topic_overview(node: _Node) -> str:
     group = f" · {node.group}" if node.group else ""
     caption = f"- {node.label}{group} · {STATUS_LABELS[node.status]}"
+    if node.pinned == "pinned":
+        caption += " · 常驻"
     lines = [caption]
     if node.summary:
         lines.append(f"  - {node.summary}")
@@ -85,16 +83,31 @@ def _topic_overview(node: _Node) -> str:
     return "\n".join(lines)
 
 
-def _detail_overview(node: _Node, parents: list[_Node]) -> str:
+def _detail_overview(node: _Node, parents: list[_Node], *, updated: bool = False) -> str:
     parent_titles = "、".join(_mark_archived(parent.title, parent.status) for parent in parents)
-    fields = [_mark_archived(node.label, node.status), node.raw_date, parent_titles, node.summary]
+    label = _mark_archived(node.label, node.status)
+    if updated:
+        label += "（已有更新）"
+    fields = [label, node.raw_date, parent_titles, node.summary]
     return "- " + " · ".join(filter(None, fields))
+
+
+def _updated_recent(db: sqlite3.Connection, recent: list[_Node]) -> set[str]:
+    if not recent:
+        return set()
+    return {node_id for node_id, in db.execute("""
+        SELECT DISTINCT r.dst_id FROM node_relations r JOIN nodes s ON s.node_id = r.src_id
+        WHERE r.rel_type = 'updates' AND r.src_id <> r.dst_id
+          AND r.dst_id IN (SELECT value FROM json_each(?))
+    """, (json.dumps([node.id for node in recent]),))}
 
 
 class _Layout:
     def __init__(self, config: Config, nodes: dict[str, _Node], parents, children,
-                 heat: dict[str, float], today: date):
+                 heat: dict[str, float], today: date, db: sqlite3.Connection):
         self.persona = config.persona
+        self.today = today
+        self.timezone = config.memory.timezone
         ordered_ids = {node_id: rank for rank, node_id in enumerate(config.memory.core_order_ids)}
         self.core = sorted((node for node in nodes.values() if node.pinned == "core"), key=lambda node: (
             ordered_ids.get(node.id, len(ordered_ids)), node.layer != "L_topic", -node.importance, node.id,
@@ -116,27 +129,36 @@ class _Layout:
         self.folded = [f"{node.label}（{STATUS_LABELS[node.status]}）" for node in topics
                        if node.pinned == "false" and node.id not in expanded_ids]
 
-        details = sorted((node for node in nodes.values() if node.layer == "L_detail" and node.include_in_detail_lists),
-                         key=lambda node: (-node.activity.toordinal(), node.id))
+        details = [node for node in nodes.values() if node.layer == "L_detail" and node.include_in_detail_lists]
 
-        def overview(node):
-            return _detail_overview(node, [nodes[i] for i in parents[node.id]
-                                           if i in nodes and nodes[i].layer == "L_topic"])
+        def topic_parents(node):
+            return [nodes[i] for i in parents[node.id] if i in nodes and nodes[i].layer == "L_topic"]
 
-        self.pinned_details = [overview(node) for node in details if node.pinned == "pinned"]
+        pinned = sorted((node for node in details if node.pinned == "pinned"),
+                        key=lambda node: (-node.importance, -node.activity.toordinal(), node.id))
+        self.pinned_details = [_detail_overview(node, topic_parents(node)) for node in pinned]
         boundary = date.fromordinal(max(1, today.toordinal() - config.memory.recent_window_days))
-        recent = [
-            node for node in details
-            if node.pinned == "false" and node.activity >= boundary
-        ][:config.memory.max_recent_items]
-        self.recent = [overview(node) for node in recent]
+        # A maintenance pass can touch the whole library without creating a single new event.
+        recent = sorted(
+            (node for node in details if node.pinned == "false" and node.recent_day
+             and boundary <= node.recent_day <= today),
+            key=lambda node: (-node.recent_day.toordinal(), -node.importance, node.id),
+        )[:config.memory.max_recent_items]
+        updated = _updated_recent(db, recent)
+        self.recent = []
+        for node in recent:
+            if not node.raw_date:
+                node = replace(node, raw_date=f"维护于 {node.recent_day}")
+            self.recent.append(_detail_overview(node, topic_parents(node), updated=node.id in updated))
         self.other_details = []
         if config.memory.include_detail_titles:
             shown = {node.id for node in recent}
             shown.update(child for topic in self.navigation for child in children.get(topic, ()))
+            other = sorted((node for node in details if node.pinned == "false" and node.id not in shown),
+                           key=lambda node: (-node.activity.toordinal(), node.id))
             self.other_details = [
                 node.label if node.status == "active" else f"{node.label}（{STATUS_LABELS[node.status]}）"
-                for node in details if node.pinned == "false" and node.id not in shown
+                for node in other
             ]
         self.glossary = list(dict.fromkeys(
             term for node in nodes.values() if node.status != "archived" for term in node.glossary
@@ -145,7 +167,7 @@ class _Layout:
     def sections(self) -> dict[str, str]:
         """Contiguous slices of the payload, including separators."""
         tag = self.persona.wrapper_tag
-        parts = {"opening": f"<{tag}>\n{self.persona.opening}"}
+        parts = {"opening": f"<{tag}>\n{self.persona.opening}\n当前日期：{self.today}（{self.timezone.key}）"}
         core = []
         for node in self.core:
             # Keep the original Markdown intact when it already opens with the title.
@@ -296,15 +318,29 @@ class Briefing:
             FROM nodes ORDER BY node_id
         """):
             day = activity_date(row[10], row[11], row[12], today=today, timezone=self.timezone)
-            nodes[row[0]] = _Node(*row[:10], day, tuple(json.loads(row[13])), row[14], row[15])
+            # Never use filesystem timestamps as evidence that an event happened on a given day.
+            recorded = row[10] or row[11]
+            recent_day = date.fromisoformat(recorded) if recorded else None
+            nodes[row[0]] = _Node(*row[:10], day, recent_day, tuple(json.loads(row[13])), row[14], row[15])
         parents, children = load_topic_links(db)
         heat = compute_heat(db, self.modules, now, today, nodes, children, {i: n.activity for i, n in nodes.items()})
-        return _Layout(self.config, nodes, parents, children, heat, today)
+        return _Layout(self.config, nodes, parents, children, heat, today, db)
 
     def preview(self) -> dict[str, str]:
         with self.writer.read_snapshot() as db:
             now = self.now().astimezone(self.timezone)
             return self._layout(db, now, now.date()).sections()
+
+    def footprint(self, db: sqlite3.Connection) -> dict:
+        """Measure the same sections as the workbench, without returning the private text twice."""
+        now = self.now().astimezone(self.timezone)
+        layout = self._layout(db, now, now.date())
+        parts = layout.sections()
+        return {
+            "estimated_tokens": estimate_tokens("".join(parts.values())),
+            "section_tokens": {key: estimate_tokens(text) for key, text in parts.items()},
+            "core_navigation": {key: len(children) for key, children in layout.navigation.items()},
+        }
 
     def build(self, *, refresh: bool = False) -> BriefingResult:
         from .writer import WriteError

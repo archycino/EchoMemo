@@ -43,6 +43,7 @@ export function pollPanel(update: (signal: AbortSignal) => Promise<void>) {
 
 export type Role = {
   memory_path: string;
+  timezone: string;
   library: string;
   fingerprint: string;
   profile: string;

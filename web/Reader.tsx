@@ -334,6 +334,7 @@ export function EditorialFields({
     <fieldset className="editorHead" disabled={disabled}>
       <input
         aria-label="标题"
+        title={`修改标题会保留原文件路径 ${d.rel_path}`}
         placeholder="标题"
         value={d.title}
         onChange={(e) => change({ title: e.target.value })}

@@ -139,6 +139,8 @@ def online_daemon(config, log_path, *options):
 
 
 def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolated_config, tmp_path):
+    from echomemo.daemon_control import package_version
+
     config, modules = isolated_config
     log_path = tmp_path / "daemon.log"
     stdio = _stdio_parameters(config)
@@ -147,18 +149,31 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
         async with stdio_client(stdio) as (reader, writer):
             async with ClientSession(reader, writer, read_timeout_seconds=45) as session:
                 initialized = await session.initialize()
+                assert initialized.server_info.version == package_version()
                 assert "dev/star" in initialized.instructions
                 tools = {tool.name: tool for tool in (await session.list_tools()).tools}
                 assert set(tools) == {"memory_boot", "memory_browse", "memory_recall", "memory_read", "memory_write", "memory_manage"}
                 assert "第一人称指来源作者" in initialized.instructions
-                assert "含顺带提及" in initialized.instructions
-                assert "尊重不记要求" in initialized.instructions
-                assert "续接任务" in initialized.instructions and "不把示例" in initialized.instructions
+                assert "node_id 与 content_hash" in initialized.instructions
+                assert "概括必要结论" in initialized.instructions
+                for redundant in ("先查后断", "主动记录", "dream_digest", "上下文压缩", "说法冲突"):
+                    assert redundant not in initialized.instructions
+                assert all(term in tools["memory_boot"].description for term in (
+                    "新会话首次回复前", "上下文压缩后调用一次", "未压缩前不重复", "常驻细则", "词条",
+                ))
+                assert "未标 status 即为 active" in tools["memory_browse"].description
+                query_schema = tools["memory_recall"].input_schema["properties"]["queries"]
+                assert "每篇按最佳匹配计分" in query_schema["description"]
                 assert {"scope", "owner"} <= tools["memory_recall"].input_schema["properties"].keys()
                 assert {"owner"} <= tools["memory_read"].input_schema["properties"].keys()
                 recall_guide = tools["memory_recall"].description
+                assert '{"queries":[' in recall_guide and '{"node_id":' in tools["memory_read"].description
                 assert 'method="vector"' in recall_guide and "启用" not in recall_guide
-                assert all(term in recall_guide for term in ("supplements", "links.via", "latest_update", "updated_by"))
+                assert all(term in recall_guide for term in (
+                    'match_mode="broad"', "只记得大意", "日期", "topic=true", "说法冲突时说明分歧，不擅自选边",
+                    "partial_update=有后续更新", "branching=多分支", "cycle=成环",
+                    "supplements", "links.via", "latest_update", "updated_by",
+                ))
                 assert all(term in tools["memory_read"].description for term in ("node_id", "owner", "supplements"))
                 assert "expected_hash" in tools["memory_write"].description
                 assert "layer" not in tools["memory_write"].input_schema["properties"]
@@ -180,7 +195,7 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                     )
                 )
                 guide = "当前生效中（不以最近是否常聊为准"
-                assert guide in initialized.instructions
+                assert guide not in initialized.instructions
                 assert guide in tools["memory_write"].input_schema["properties"]["status"]["description"]
                 for name in ("memory_write", "memory_manage"):
                     assert "archived_still_pinned" in tools[name].description
@@ -315,14 +330,21 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 assert "全文常驻。" in boot and child["id"] in boot
                 query = {"queries": ["星岚轨迹"], "folder": "04_Games"}
                 online = await call("memory_recall", query)
-                assert online["hits"][0]["id"] == child["id"]
-                assert "score" not in online["hits"][0]
+                assert "match_mode" not in online and "supplements" not in online
+                assert online["hits"][0]["node_id"] == child["id"]
+                assert online["hits"][0]["date"] == body["date"]
+                assert {"id", "score", "topic"}.isdisjoint(online["hits"][0])
                 assert online["hits"][0]["topic_ids"] == [topic["id"]]
                 assert online["topic_overviews"] == [dict(id=topic["id"], title="我的测试抽屉", summary="记录摘要")]
                 assert online["hits"][0]["status"] == "active"
                 assert body["related"][0]["relation"] == "updated_by"
                 trail = await call("memory_recall", {"queries": ["轨迹"]})
                 assert trail["hits"][0]["related"][0]["id"] == next_version["id"]
+                assert trail["hits"][0]["version_warnings"] == ["partial_update"]
+                supplement, = trail["supplements"]
+                assert supplement["id"] == next_version["id"] and supplement["summary"] == "记录摘要"
+                assert supplement["date"] == body["superseded_by"][0]["date"]
+                assert "supplements" not in body
 
                 # The stdio session may remain open, but it cannot use the disk directly.
                 process.terminate()
@@ -615,7 +637,9 @@ def test_cli_and_mcp_isolate_profiles_across_daemon_and_client_restarts(tmp_path
                 assert marker in memory["body"] and other_marker not in memory["body"]
                 assert memory["note_refs"] == [{"path": "测试资料.md", "exists": note_exists}]
                 hits = await call(client, "memory_recall", {"queries": [marker]})
-                assert any(hit["id"] == "shared_topic" and hit["summary"] == marker for hit in hits["hits"])
+                hit, = hits["hits"]
+                assert hit["node_id"] == "shared_topic" and hit["summary"] == marker
+                assert hit["topic"] is True and hit["date"] == memory["date"] and "id" not in hit
                 assert not (await call(client, "memory_recall", {"queries": [other_marker]}))["hits"]
                 boot = await call(client, "memory_boot")
                 assert all(value in boot for value in (marker, name, label)) and other_marker not in boot
@@ -829,15 +853,25 @@ def test_fixed_mcp_shared_reads_preserve_explicit_reference(granted_roles, tmp_p
             await session.initialize()
             recall = (await session.call_tool("memory_recall", query)).structured_content
             personal = (await session.call_tool("memory_recall", {**query, "scope": "self"})).structured_content
-            assert [hit["id"] for hit in recall["hits"]] == [hit["id"] for hit in personal["hits"]] == ["signal"]
+            assert [hit["node_id"] for hit in recall["hits"]] == [hit["node_id"] for hit in personal["hits"]] == ["signal"]
             assert "shared" not in personal
             group, = recall["shared"]
             hit, = group["hits"]
-            reference = {"node_id": hit["id"], "owner": hit["owner"]}
+            reference = {"node_id": hit["node_id"], "owner": hit["owner"]}
             shared = (await session.call_tool("memory_read", reference)).structured_content
-            local = (await session.call_tool("memory_read", {"node_id": hit["id"]})).structured_content
+            local = (await session.call_tool("memory_read", {"node_id": hit["node_id"]})).structured_content
             assert "I found the northern signal." in shared["body"] and shared["source"] == "shared"
             assert "I checked the southern signal." in local["body"]
+            assert "id" not in hit and hit["date"] == shared["date"]
+            # Both owners have a 'signal'. Only one matches the full query each time.
+            for direction in ("northern", "southern"):
+                result = await session.call_tool("memory_recall", {"queries": [f"{direction} signal"]})
+                page = json.loads(result.content[0].text)
+                assert page == result.structured_content
+                source, = page["shared"]
+                assert page["hits"] and source["hits"] and source["hits"][0]["owner"] == hit["owner"]
+                broad, strict = (page, source) if direction == "northern" else (source, page)
+                assert broad["match_mode"] == "broad" and "match_mode" not in strict
 
     with online_daemon(owner, tmp_path / "shared-daemon.log", "--also-config", str(recipient.path)):
         anyio.run(exercise)
@@ -973,7 +1007,7 @@ def test_panel_controls_real_mcp_reading_paths(isolated_config, tmp_path):
                 # A title already returned by ordinary search needs no extra hint.
                 found = await session.call_tool("memory_recall", {"queries": ["beta"]},
                                                 meta={"threadId": "search"})
-                assert "beta" in {hit["id"] for hit in found.structured_content["hits"]}
+                assert "beta" in {hit["node_id"] for hit in found.structured_content["hits"]}
                 assert not await read("search", "alpha")
                 # A partial or failed read must not bridge two full reads.
                 for chat, args in (("partial", {"node_id": "alpha", "section_idx": 0}),

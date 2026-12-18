@@ -16,13 +16,13 @@ import { Modal, PageHeading, usePanelToast } from "./PanelUI";
 import { WakePreview } from "./WakePreview";
 
 const fields = [
-  ["recent_days", "近期范围", "天", 1, "按活动日期筛选，包含起始日。"],
+  ["recent_days", "近期范围", "天", 1, "按事件日期筛选，日期段取末日。"],
   [
     "recent_limit",
     "近期最多",
     "条",
     0,
-    "从新到旧带入明细概要。设为 0 可关闭近期栏目。",
+    "从新到旧，同日优先重要的记忆。设为 0 可关闭。",
   ],
   [
     "topic_limit",
@@ -171,7 +171,8 @@ export function WakeSettings({
               />
               <small id="wake-opening-help">
                 <code>{"{角色名}"}</code> 和 <code>{"{用户称呼}"}</code>{" "}
-                取自「角色身份」里的显示名和对你的称呼，可移动或删除。称呼留空时，唤醒会略过默认的称呼句。
+                取自「角色身份」，可移动或删除。称呼留空时，唤醒会略过默认的称呼句。也可以用第一人称写
+                <code>{"我是「{角色名}」。"}</code>
               </small>
               {get("opening") !== role.opening && (
                 <small>已保存 {role.opening}</small>
@@ -213,6 +214,57 @@ export function WakeSettings({
         {visible && <WakePreview role={role} />}
       </div>
     </section>
+  );
+}
+
+function NewRoleTimezone({ busy }: { busy: boolean }) {
+  const [local] = useState(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+  const [zone, setZone] = useState(local || "UTC");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  let today;
+  try {
+    today = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: zone.trim(),
+      dateStyle: "long",
+    }).format(now);
+  } catch {
+    // The input may be only part of a name. The server checks the saved zone.
+  }
+  return (
+    <>
+      <label>
+        角色时区
+        <input
+          name="timezone"
+          aria-label="角色时区"
+          aria-describedby="role-date"
+          list="role-timezones"
+          value={zone}
+          onChange={(e) => setZone(e.target.value)}
+          required
+          disabled={busy}
+          spellCheck={false}
+        />
+        <small id="role-date" aria-live="polite">
+          {!local && "未识别浏览器时区，默认使用 UTC。"}
+          {today
+            ? `${zone === local ? "按浏览器时区" : "按所选时区"}，今天是 ${today}。请核对记忆日期。`
+            : "请选择或填写 IANA 时区名，例如 Asia/Shanghai 或 UTC。"}
+        </small>
+      </label>
+      <datalist id="role-timezones">
+        <option value="UTC" />
+        {Intl.supportedValuesOf?.("timeZone").map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+    </>
   );
 }
 
@@ -262,7 +314,10 @@ function RoleSettings({ choose, added, ...props }: RoleSettingsProps) {
           <span className="roleAvatar" aria-hidden="true">
             {Array.from(role.name)[0]}
           </span>
-          <strong>{role.name}</strong>
+          <div>
+            <strong>{role.name}</strong>
+            <small>角色时区 · {role.timezone}</small>
+          </div>
         </div>
         <div className="folderButtons">
           <button disabled={busy || !!mode} onClick={() => show("attach")}>
@@ -326,13 +381,33 @@ function RoleSettings({ choose, added, ...props }: RoleSettingsProps) {
                     以字母或数字开头，可以包含下划线或短横线。创建后固定。
                   </small>
                 </label>
+                <div className="namePair">
+                  <label>
+                    显示名
+                    <input required disabled={busy} name="name" />
+                  </label>
+                  <label>
+                    对你的称呼（可选）
+                    <input
+                      name="user"
+                      disabled={busy}
+                      placeholder="留空时由记忆判断"
+                    />
+                  </label>
+                </div>
+                <NewRoleTimezone busy={busy} />
                 <label>
-                  显示名
-                  <input required disabled={busy} name="name" />
-                </label>
-                <label>
-                  对你的称呼
-                  <input name="user" disabled={busy} placeholder="可留空" />
+                  外部笔记库（可选）
+                  <input
+                    name="vault_dir"
+                    disabled={busy}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="已有笔记文件夹的完整路径"
+                  />
+                  <small>
+                    留空仍可记录引用，暂不检查笔记是否存在或跳转到 Obsidian。
+                  </small>
                 </label>
               </>
             )}
@@ -470,6 +545,8 @@ export function SettingsPage({
                 高危操作 · 无法撤销
               </strong>
               <h2>永久删除「{role.name}」？</h2>
+              <p>请核对将从磁盘删除的记忆库</p>
+              <code>{role.memory_path}</code>
               <p>
                 将删除 {role.environment}/{role.profile} 的全部记忆（已索引{" "}
                 {nodes.length}{" "}
@@ -478,7 +555,7 @@ export function SettingsPage({
               </p>
             </div>
             <p>
-              独立笔记库、备份和已交付的内容会保留。请从启动命令中移除该角色的配置。
+              独立笔记库、备份和已交付的内容会保留。若这是默认角色，请先改绑其他角色再删除。
             </p>
             <label className="confirmName">
               输入角色名「{role.name}」确认

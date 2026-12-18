@@ -550,7 +550,6 @@ def _apply(root: Path, change: FileMutation, temporary: Path) -> bool:
     saved = temporary.with_suffix(".bak")
     path.rename(saved)
     try:
-        before = saved.stat()
         if content_hash(saved.read_bytes()) != change.old_hash:
             return False
         _install(temporary, path)
@@ -559,8 +558,7 @@ def _apply(root: Path, change: FileMutation, temporary: Path) -> bool:
             _install(saved, path)
     # An editor with a handle to the original can finish an in-place save
     # during publication. Leave that version beside the note for review.
-    after = saved.stat()
-    if (before.st_mtime_ns, before.st_size) != (after.st_mtime_ns, after.st_size):
+    if content_hash(saved.read_bytes()) != change.old_hash:
         return False
     saved.unlink()
     return True
@@ -895,17 +893,6 @@ class RecoveryStore:
             def moving(path):
                 return actions.get(path, {}).get("action") == "trash"
 
-            # Editors do not take our lock. A previously written member of a
-            # batch may have changed while another member was being applied.
-            if len(changes) > 1:
-                written = set(applied)
-                for change in changes:
-                    if change.rel_path in written:
-                        actual, safe = self._observe(change)
-                        if not safe or actual != getattr(change, "new_hash", None):
-                            conflicts[change.rel_path] = actual
-            manifest = {**manifest, "applied": applied, "conflicts": conflicts, "backups": backups}
-            state = "conflict" if conflicts or abort else "committed"
             with closing(self.connect()) as db:
                 db.execute("BEGIN IMMEDIATE")
                 self.publish(db, paths)
@@ -913,9 +900,10 @@ class RecoveryStore:
                 if not history:
                     raise ValueError("Missing change history")
                 info = json.loads(history[0])
-                labels = {path: [node, title] for path, node, title in db.execute(
-                    "SELECT rel_path,node_id,title FROM nodes WHERE rel_path IN (SELECT value FROM json_each(?))",
+                indexed = {path: (node, title, version) for path, node, title, version in db.execute(
+                    "SELECT rel_path,node_id,title,content_hash FROM nodes WHERE rel_path IN (SELECT value FROM json_each(?))",
                     (json.dumps(paths),))}
+                labels = {path: [node, title] for path, (node, title, _) in indexed.items()}
                 for path, entry in actions.items():
                     if moving(path):
                         labels[path] = [entry["id"], entry["title"]]
@@ -923,14 +911,25 @@ class RecoveryStore:
                 db.execute("UPDATE change_history SET info=? WHERE tx_id=?",
                            (json.dumps(info, ensure_ascii=False), tx_id))
                 response = manifest["response"]
-                # A disk write is not a successful receipt if the published ID
-                # points elsewhere. Settle this in the same transaction on recovery too.
-                if state == "committed" and not actions and "rel_path" in response:
-                    path = response["rel_path"]
-                    current = unique_index_entry(db, response["id"])
-                    if current != (path, response["content_hash"]):
-                        conflicts[path] = current[1] if current and current[0] == path else None
-                        state = "conflict"
+                # Editors do not take our lock. Confirm each published version in
+                # the same snapshot that will supply reads, even on undo or replay.
+                duplicates = {key for key, in db.execute("SELECT detail FROM index_issues WHERE code='duplicate_id'")}
+                written = set(applied)
+                for change in changes:
+                    path = change.rel_path
+                    if path not in written or path in conflicts:
+                        continue
+                    if moving(path):
+                        actual, safe = self._observe(change)
+                        if not safe or actual is not None or path in indexed:
+                            conflicts[path] = actual
+                    else:
+                        node, _, version = indexed.get(path, (None, None, None))
+                        if (version != change.new_hash or node in duplicates
+                                or (path == response.get("rel_path") and node != response["id"])):
+                            conflicts[path] = version
+                manifest = {**manifest, "applied": applied, "conflicts": conflicts, "backups": backups}
+                state = "conflict" if conflicts or abort else "committed"
                 # A later conflict must not hide a move already made.
                 for path in applied:
                     if not (entry := actions.get(path)):
@@ -938,7 +937,7 @@ class RecoveryStore:
                     if moving(path):
                         db.execute("INSERT INTO trash_entries VALUES (?,?,?,NULL)",
                                    (entry["entry_id"], entry["id"], json.dumps(entry, ensure_ascii=False)))
-                    else:
+                    elif path not in conflicts:
                         db.execute("UPDATE trash_entries SET restored_by=? WHERE entry_id=?", (tx_id, entry["entry_id"]))
                 if state == "committed":
                     if self.hints and manifest["hint_query"]:

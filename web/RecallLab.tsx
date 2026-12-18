@@ -20,7 +20,7 @@ const factors: Record<string, string> = {
 };
 const parts: Record<string, string> = {
   query: "查询",
-  exact: "标题或关键词精确匹配",
+  exact: "标题、关键词或词条精确匹配",
   file: "当前文件",
   context: "上下文",
 };
@@ -150,6 +150,7 @@ type Group = {
     title: string;
     summary: string;
     snapshot: string;
+    is_virtual: boolean;
   }[];
   next_offset?: number | null;
   next?: { vector_page?: string };
@@ -694,10 +695,16 @@ function Results({
             <div key={t.id} className="hit">
               <div>
                 <b>{t.title}</b>
-                <p>{t.summary}</p>
-                <p>{t.snapshot}</p>
+                {t.is_virtual && <small>待补建主题</small>}
+                {t.summary && <p>{t.summary}</p>}
+                {t.snapshot && <p>{t.snapshot}</p>}
               </div>
-              <ReadButton title={t.title} onClick={() => read(t.id, g.owner)} />
+              {!t.is_virtual && (
+                <ReadButton
+                  title={t.title}
+                  onClick={() => read(t.id, g.owner)}
+                />
+              )}
             </div>
           ))}
         </Disclosure>

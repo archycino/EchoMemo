@@ -158,6 +158,48 @@ def test_exclusive_publish_does_not_replace_a_new_save(writer, monkeypatch):
     assert (writer.root / error.value.details["backups"][a.rel_path]).read_bytes() == original
 
 
+def test_late_change_with_unchanged_size_and_time_keeps_editor_bytes(writer, monkeypatch):
+    a = create(writer)
+    path = writer.root / a.rel_path
+    edited = path.read_bytes().replace(b"Original", b"External")
+    install = recovery._install
+
+    def concurrent_save(source, target):
+        saved = source.with_suffix(".bak")
+        stamp = saved.stat()
+        saved.write_bytes(edited)
+        os.utime(saved, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        install(source, target)
+
+    monkeypatch.setattr(recovery, "_install", concurrent_save)
+    with pytest.raises(WriteError) as error:
+        append(writer, a)
+    assert error.value.code == "conflict"
+    assert (writer.root / error.value.details["backups"][a.rel_path]).read_bytes() == edited
+    assert path.read_bytes().count(b"Extra text.") == 1
+
+
+def test_batch_published_to_disk_but_not_readable_cannot_report_success(writer, monkeypatch):
+    a, b = create(writer), create(writer, "B")
+    read = writer.indexer._read_file
+
+    def busy(relative, previous, force_hash):
+        if relative == b.rel_path:
+            raise PermissionError("File busy")
+        return read(relative, previous, force_hash)
+
+    with monkeypatch.context() as m:
+        m.setattr(writer.indexer, "_read_file", busy)
+        with pytest.raises(WriteError) as error:
+            batch(writer, a, b)
+        assert error.value.code == "conflict"
+        status = writer.transaction_status(error.value.tx_id)
+        assert status["applied"] == [a.rel_path, b.rel_path] and status["conflicts"] == {b.rel_path: None}
+    writer.reconcile()
+    with writer.read_snapshot() as db:
+        assert dict(db.execute("SELECT title,summary FROM nodes")) == {"A": "After", "B": "After"}
+
+
 def test_busy_displaced_version_is_locatable_without_blocking_other_notes(writer, monkeypatch):
     a, b = create(writer), create(writer, "B")
     path = writer.root / a.rel_path

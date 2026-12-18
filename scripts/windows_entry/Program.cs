@@ -44,6 +44,11 @@ internal static class Program
             string root = Path.GetDirectoryName(executable);
             string python = RuntimePython(root, interactive);
             Environment.SetEnvironmentVariable("ECHOMEMO_BUNDLE_ROOT", root);
+#if ECHOMEMO_SOURCE
+            Environment.SetEnvironmentVariable("ECHOMEMO_RELEASE", null);
+#else
+            Environment.SetEnvironmentVariable("ECHOMEMO_RELEASE", "windows-x64");
+#endif
             var command = new StringBuilder(Quote(python) + " -I -X utf8 -m echomemo.portable");
             foreach (string argument in args)
                 command.Append(' ').Append(Quote(argument));
@@ -79,12 +84,19 @@ internal static class Program
 
     internal static string RuntimePython(string root, bool gui)
     {
+#if ECHOMEMO_SOURCE
+        // Only a deliberately built checkout entry can use the editable environment.
+        string python = Path.Combine(root, ".venv", "Scripts", gui ? "pythonw.exe" : "python.exe");
+        if (!File.Exists(python) || !File.Exists(Path.Combine(root, "src", "echomemo", "portable.py")))
+            throw new FileNotFoundException("请在源码仓中运行 uv sync --locked --python 3.12 并核对入口位置。\r\n" + root);
+#else
         string pointer = Path.Combine(root, "deployment", "current.txt");
         string version = ReadVersion(pointer);
         string python = Path.Combine(root, "app", version, gui ? "pythonw.exe" : "python.exe");
         if (!File.Exists(python))
             throw new FileNotFoundException("The selected EchoMemo runtime is missing: " + python);
         RequireVisualCpp(Environment.SystemDirectory);
+#endif
         return python;
     }
 

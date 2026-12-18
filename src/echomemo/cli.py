@@ -3,12 +3,13 @@
 import argparse
 from contextlib import closing
 from dataclasses import asdict
+from datetime import datetime
 import json
 from pathlib import Path
 import sqlite3
 import sys
 
-from .config import ConfigError, PROFILE_ENVIRONMENTS, load_config, select_config_path
+from .config import ConfigError, PROFILE_ENVIRONMENTS, load_config, role_timezone, select_config_path
 from .errors import IndexErrorState, WriteError
 from .installer import DEMO_SAMPLES
 from .modules import load_modules
@@ -93,7 +94,7 @@ def _init(args: argparse.Namespace) -> int:
     from .installer import InstallError, create_profile, install_rule
 
     try:
-        profile_options = (args.home, args.env, args.profile, args.name, args.user_label,
+        profile_options = (args.home, args.env, args.profile, args.name, args.user_label, args.timezone, args.vault_dir,
                            args.sample, args.from_markdown, args.identity)
         if args.rule_file is None:
             if args.skill_dir is not None or args.uninstall or args.boot_only:
@@ -101,17 +102,21 @@ def _init(args: argparse.Namespace) -> int:
             if args.home is None or args.profile is None:
                 raise InstallError("To create a role, set --home and --profile")
             environment = args.env or "profiles"
+            settings = dict(name=args.name, user_label=args.user_label, timezone=args.timezone, vault_dir=args.vault_dir)
+            zone = role_timezone(args.timezone if args.timezone is not None else "UTC")
+            hint = "未指定 --timezone，默认使用 UTC。首次写入前请核对 config.toml 中的 [memory] timezone。"
             if args.from_markdown:
                 from .import_text import import_text
                 if args.sample or args.identity is not None:
                     raise InstallError("--from-markdown cannot be combined with --sample or --identity")
-                report = import_text(args.from_markdown, args.home, environment, args.profile,
-                                     name=args.name, user_label=args.user_label)
+                report = import_text(args.from_markdown, args.home, environment, args.profile, **settings)
+                report.update(timezone=zone.key, role_date=datetime.now(zone).date().isoformat())
+                if args.timezone is None:
+                    report["timezone_hint"] = hint
                 print(json.dumps(report, ensure_ascii=False, indent=2))
                 return 0
             config_path = create_profile(
-                args.home, environment, args.profile, name=args.name, user_label=args.user_label, sample=args.sample,
-                identity=args.identity,
+                args.home, environment, args.profile, sample=args.sample, identity=args.identity, **settings,
             )
             # Publish a usable identity at creation. Workbench discovery never initializes unknown folders.
             from .indexer import Indexer
@@ -119,6 +124,9 @@ def _init(args: argparse.Namespace) -> int:
             config = load_config(config_path, use_environment=False)
             Indexer(config, load_modules(config))
             print(f"EchoMemo role created: {config_path}")
+            print(f"Time zone: {zone.key}  Role date: {datetime.now(zone).date()}")
+            if args.timezone is None:
+                print(hint)
             return 0
         if any(value is not None for value in profile_options):
             raise InstallError("Create a role and install client rules in separate init commands")
@@ -245,7 +253,10 @@ def _add_commands(parser: argparse.ArgumentParser, *, portable: bool = False):
                       help="import Markdown into a new role (standard demo: examples/shawujing/Memory)")
     init.add_argument("--name", help="display name for the new role")
     init.add_argument("--identity", help="confirmed text of the new role's full Core identity topic")
-    init.add_argument("--user-label", help="how the new role addresses its user")
+    init.add_argument("--user-label", help="optional form of address in the new role's greeting")
+    init.add_argument("--timezone", help="IANA time zone for memory dates, e.g. Asia/Shanghai (default: UTC)")
+    init.add_argument("--vault-dir", type=Path, help="absolute path of an existing notes folder for checking "
+                                                    "and opening external references (profiles only)")
     init.add_argument("--sample", choices=DEMO_SAMPLES, help="create a small regression-test fixture")
     init.add_argument("--rule-file", type=Path, help="path to AGENTS.md or another client rules file")
     init.add_argument("--boot-only", action="store_true",

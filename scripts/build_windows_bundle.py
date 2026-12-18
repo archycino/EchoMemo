@@ -9,6 +9,7 @@ import platform
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -266,14 +267,91 @@ def write_bundle(bundle, runtime, archive, examples=()):
             raise ValueError(f"Archive verification failed: {damaged}")
 
 
-def build(output, cache, offline):
+def add_release(archive, destination, version, public_repo, notes=""):
+    """Bind the ZIP to an existing public main tag. Never create a commit or change a ref."""
+    from dulwich.object_store import peel_sha
+    from dulwich.objects import Tree
+    from dulwich.repo import Repo
+    from echomemo.daemon_control import PROTOCOL
+    from echomemo.recovery import INDEX_FORMAT
+    from echomemo.release import (BRANCH, FORMAT, MANIFEST, SITE, Release, belongs_to_app, digest,
+                                  fingerprint, read_release, source_blob, source_path)
+
+    native = ROOT / "scripts/windows_entry"
+    inputs = [ROOT / "scripts/build_windows_entry.ps1", *native.glob("*.cs"),
+              native / "EchoMemo.ico", native / "EchoMemo.manifest"]
+    bootstrap = fingerprint({p.name: sha256(p) for p in inputs})
+    tag = f"refs/tags/v{version}".encode("ascii")
+    with Repo(str(public_repo)) as repo:
+        if BRANCH not in repo.refs or tag not in repo.refs:
+            raise ValueError(f"Expected public main and tag v{version}")
+        _, commit = peel_sha(repo.object_store, repo.refs[tag])
+        if commit.id != repo.refs[BRANCH]:
+            raise ValueError(f"Tag v{version} must point at the public main tip for packaging")
+        root = repo[commit.tree]
+        for local in [*inputs, ROOT / "scripts/build_windows_bundle.py", ROOT / "pyproject.toml",
+                      ROOT / "uv.lock", ROOT / "README.md", ROOT / "LICENSE", ROOT / "MANIFEST.in"]:
+            name = local.relative_to(ROOT).as_posix()
+            if source_blob(root, repo.__getitem__, name) != local.read_bytes():
+                raise ValueError(f"Build input differs from tagged main: {name}")
+
+        trees = {}
+
+        def lookup(oid):
+            obj = repo[oid]
+            if isinstance(obj, Tree):
+                trees[oid] = obj.as_raw_string()
+            return obj
+
+        with zipfile.ZipFile(archive, "a", compression=zipfile.ZIP_DEFLATED) as package:
+            prefix = f"app/{version}/"
+            files, runtime, metadata, sources = {}, {}, {}, []
+            for name in package.namelist():
+                if not name.startswith(prefix):
+                    if name in ("LICENSE", "DEPLOY.md") or name.startswith(("examples/", "third_party/")):
+                        if source_blob(root, repo.__getitem__, name) != package.read(name):
+                            raise ValueError(f"Bundled resource differs from tagged main: {name}")
+                    continue
+                relative = name[len(prefix):]
+                data = package.read(name)
+                if not belongs_to_app(relative, version):
+                    runtime[relative] = digest(data)
+                    continue
+                files[relative] = data
+                if relative.startswith(SITE + f"echomemo-{version}.dist-info/"):
+                    metadata[relative] = data
+                else:
+                    if source_blob(root, lookup, source_path(relative)) != data:
+                        raise ValueError(f"Application differs from tagged main: {relative}")
+                    sources.append(relative)
+
+            release = Release(format=FORMAT, version=version, notes=notes, commit=commit.id.decode(),
+                              baseline=commit.as_raw_string(), trees=list(trees.values()),
+                              sources=sources, metadata=metadata, bootstrap=bootstrap, protocol=PROTOCOL,
+                              index_format=INDEX_FORMAT, runtime=fingerprint(runtime),
+                              payload=fingerprint({n: digest(b) for n, b in files.items()}))
+            manifest = release.encode()
+            if read_release(repo, Release.parse(manifest)) != files:
+                raise ValueError("Tagged source cannot reproduce the packaged application")
+            package.writestr(prefix + MANIFEST, manifest)
+            package.writestr("deployment/entry.sha256", digest(package.read("EchoMemo.exe")))
+            with destination.open("xb") as output:
+                output.write(manifest)
+            print(f"Public main v{version}: {release.commit} ({len(sources)} source files)", flush=True)
+
+
+def build(output, cache, offline, public_repo=None, notes=""):
+    from echomemo.release import ASSET, archive_name
+
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     version = project["project"]["version"]
     if not re.fullmatch(r"[0-9][a-zA-Z0-9._+-]*", version) or version.endswith("."):
         raise ValueError(f"Invalid deployment version name: {version}")
-    name = f"EchoMemo-{version}-windows-x64-preview.zip"
-    if (output / name).exists() or (output / f"{name}.sha256").exists():
+    name = archive_name(version)
+    if notes and public_repo is None:
+        raise ValueError("--release-note requires --public-repo")
+    if any((output / item).exists() for item in (name, f"{name}.sha256", ASSET)):
         raise FileExistsError(f"A bundle or its checksum already exists in {output}. Choose a new output directory.")
     setuptools = project["tool"]["setuptools"]
     if not (ROOT / "src/echomemo/static/index.html").is_file():
@@ -326,11 +404,17 @@ def build(output, cache, offline):
             ROOT / "scripts/build_windows_entry.ps1", "-OutputPath", bundle / "EchoMemo.exe")
         result = stage / name
         write_bundle(bundle, runtime, result, examples)
+        if public_repo is not None:
+            add_release(result, stage / ASSET, version, public_repo, notes)
+        else:
+            print("Unlinked local preview. Software updates are disabled.", flush=True)
         checksum = stage / f"{name}.sha256"
         checksum.write_bytes(f"{sha256(result)}  {name}\n".encode("ascii"))
         # On Windows rename refuses to overwrite. The ZIP appears last, with its checksum ready.
         published_checksum = checksum.rename(output / checksum.name)
         try:
+            if public_repo is not None:
+                (stage / ASSET).rename(output / ASSET)
             result.rename(output / name)
         except OSError:
             published_checksum.unlink()
@@ -339,17 +423,21 @@ def build(output, cache, offline):
 
 
 def main():
+    sys.path.insert(0, str(ROOT / "src"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--cache-dir", type=Path, help="verified Python downloads (default: OUTPUT/.cache)")
     parser.add_argument("--offline", action="store_true", help="use the Python archive and uv package caches")
+    parser.add_argument("--public-repo", type=Path,
+                        help="approved public main with its vX.Y.Z tag (omit for an offline local preview)")
+    parser.add_argument("--release-note", default="", help="public plain-text update description")
     args = parser.parse_args()
     if os.name != "nt" or platform.machine().upper() != "AMD64":
         parser.error("Windows x64 is required to build and verify this preview")
     output = args.output_dir.resolve()
     cache = args.cache_dir.resolve() if args.cache_dir else output / ".cache"
     try:
-        build(output, cache, args.offline)
+        build(output, cache, args.offline, args.public_repo, args.release_note)
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f"Build failed: {error}\n")
 

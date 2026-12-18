@@ -11,7 +11,7 @@ from .modules import ModuleRegistry
 
 
 # 摘要、链接和其他派生解析规则变更时，递增此版本以重建派生数据。
-PARSE_VERSION = 7
+PARSE_VERSION = 8
 
 
 def _path_key(path: Path) -> str:

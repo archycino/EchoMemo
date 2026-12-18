@@ -55,8 +55,7 @@ def serve(root):
                 key = (params.arguments or {}).get("node_id")
                 doc = service.memory_read(key) if params.name == "memory_read" and key in titles else None
                 if params.name == "memory_recall":
-                    doc = compact_recall(service.memory_recall(
-                        queries=[params.arguments["query"]], scope="self", top_k=1))
+                    doc = service.memory_recall(queries=[params.arguments["query"]], scope="self", top_k=1)
                 db = sqlite3.connect(root / "trial.db")
                 try:
                     with db:
@@ -64,7 +63,9 @@ def serve(root):
                         state = json.loads(db.execute("SELECT data FROM trial").fetchone()[0])
                         trial = PathTrial(state, minimum=state["minimum"])
                         if params.name == "memory_recall":
+                            # Match reading_store: observe internal IDs before projecting MCP cards.
                             trial.observe(session, doc)
+                            doc = compact_recall(doc)
                             kind, cards = "recall", []
                         else:
                             kind, cards = trial.complete(
@@ -136,7 +137,7 @@ def probe(root, binary, minimum):
             final = state()
             fresh = app.call("thread/start", {})["thread"]["id"]
             found = host.fixture_result(host.run_turn(app, fresh, "find")["result"])
-            assert found["hits"][0]["id"] == "X06"
+            assert found["hits"][0]["node_id"] == "X06"
             read(app, fresh, "source")
             read(app, fresh, "target")
             independent = state()["edges"]["L04"]["X06"]

@@ -37,7 +37,7 @@ class EchoMemoService:
         self.indexer = self.writer.indexer
         self.briefing = Briefing(self.writer, now=self.now)
         self.scorer = Scorer(self.indexer)
-        self.manager = MemoryManager(self.writer)
+        self.manager = MemoryManager(self.writer, briefing=self.briefing)
         self.vector_request = nullcontext
         self.vector_cache = None
         self._vectors = None

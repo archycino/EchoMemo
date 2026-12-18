@@ -692,6 +692,29 @@ dialog h2 {
 .readingOrigin button {
   min-height: 30px;
 }
+.pageTabLabel,
+.settingsNav button > span {
+  position: relative;
+}
+.updateDot {
+  position: absolute;
+  top: -1px;
+  right: -7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e43f48;
+  box-shadow: 0 0 0 1.5px var(--bg-paper);
+  pointer-events: none;
+}
+@media (max-width: 520px) {
+  .pageTabs .updateDot {
+    top: -4px;
+    right: -2px;
+    width: 6px;
+    height: 6px;
+  }
+}
 .navDraft {
   width: 6px;
   height: 6px;
