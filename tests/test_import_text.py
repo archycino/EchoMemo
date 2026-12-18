@@ -203,12 +203,14 @@ def test_ambiguous_and_missing_body_links_are_reported_until_resolved(tmp_path):
     source = tmp_path / "bundle"
     save(source, "notes/a.md", b"---\nid: A\ntitle: Common\n---\nFirst")
     save(source, "notes/b.md", b"---\nid: B\ntitle: Common\n---\nSecond")
-    raw = b"---\nid: C\n---\n[[A]] [[Common]] [[D|later]] `[[ignored]]`"
+    raw = (b"---\nid: C\nnote_refs: [vault/external.md]\n---\n"
+           b"[[A]] [[Common]] [[D|later]] `[[ignored]]` [[vault/external]]")
     save(source, "notes/c.md", raw)
     report = import_text(source, tmp_path / "new", "dev", "reader")
     issues = [i for i in report["issues"] if i["code"] == "unresolved_wikilink"]
     assert len(issues) == 2 and all(i["rel_path"] == "notes/c.md" for i in issues)
-    assert all(any(link in i["detail"] for i in issues) for link in ("[[Common]]", "[[D]]"))
+    assert any("[[Common]] 对应多个目标" in i["detail"] for i in issues)
+    assert any("[[D]] 找不到目标" in i["detail"] for i in issues)
     assert report["relations"] == 1
     config = load_config(report["config"])
     memory = config.memory.memory_dir

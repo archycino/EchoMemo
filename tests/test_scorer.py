@@ -295,6 +295,32 @@ def test_recency_open_counts_and_parent_module_heat(index):
     assert index.record_usage(["active"], "read_open", now=expired) == 1
 
 
+def test_activity_date_precedence_and_local_fallback(index):
+    def day(event, updated, modified=NOW):
+        mtime_ns = int(modified.timestamp()) * 1_000_000_000
+        return activity_date(event, updated, mtime_ns, today=NOW.date(), timezone=index.config.memory.timezone)
+
+    assert day("2026-10-05", "2026-12-04").isoformat() == "2026-10-05"
+    assert day("", "2026-10-05").isoformat() == "2026-10-05"
+    assert day("", "", datetime(2026, 12, 1, 18, tzinfo=UTC)).isoformat() == "2026-12-02"
+    assert day("2027-06-01", "2027-01-01", NOW + timedelta(days=1)) == NOW.date()
+
+
+def test_maintenance_date_does_not_raise_recall_or_topic_heat(index):
+    _note(index, "00_Topics/trip.md", "trip", "date: 2026-09-01")
+
+    def scores(updated):
+        _note(index, "03_Journal/visit.md", "visit",
+              f"date: 2026-10-05\nupdated: {updated}\ntopics: [trip]\nkeywords: [ticket]")
+        index.reconcile(force_hash=True)
+        hit, = _recall(index, ["ticket"], explain=True)["hits"]
+        with index.snapshot() as db:
+            heat = topic_heat(db, index.modules, now=NOW, timezone=index.config.memory.timezone)
+        return hit["explanation"]["factors"]["recency"], hit["score"], heat["trip"]
+
+    assert scores("2026-10-05") == scores("2026-12-04")
+
+
 def test_recall_prefers_longest_active_parent_half_life(index):
     config_path = index.config.path
     with config_path.open("a", encoding="utf-8") as settings:

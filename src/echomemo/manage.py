@@ -10,7 +10,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 
-from . import dreaming
+from . import dreaming, history
 from .briefing import Briefing
 from .git_worktree import _git, independent
 from .config import is_valid_path_component
@@ -161,7 +161,7 @@ class MemoryManager(TrashActions):
         return dict(last_day=last.isoformat() if last else None,
                     days_ago=(self.writer.today()-last).days if last else None, pending=pending)
 
-    def dream_digest(self) -> dict:
+    def dream_digest(self, *, recent_rounds: int | None = None) -> dict:
         self.writer.reconcile()
         with self.writer.read_snapshot() as db:
             nodes, mounts = _index_view(db)
@@ -172,7 +172,9 @@ class MemoryManager(TrashActions):
             ]
             result = dict(skill=dreaming.current(db), progress=self.progress(db), pending=pending,
                           briefing=self.briefing.footprint(db),
-                          audit=_audit_snapshot(db, nodes, mounts))
+                          audit=_audit_snapshot(db, self.writer.indexer, nodes, mounts))
+            if recent_rounds:
+                result["recent_rounds"] = _recent_rounds(db, recent_rounds)
             skill = result["skill"]
             archived = dreaming.known(db, skill["version"])
         # A bundled guide may change before this host calls dream_finish.
@@ -185,7 +187,7 @@ class MemoryManager(TrashActions):
     def inspect_library(self) -> dict:
         self.writer.reconcile()
         with self.writer.read_snapshot() as db:
-            return {"audit": _audit_snapshot(db, *_index_view(db))}
+            return {"audit": _audit_snapshot(db, self.writer.indexer, *_index_view(db))}
 
     def audit(self, *, tx_id: str | None = None) -> dict:
         if tx_id is not None:
@@ -193,9 +195,37 @@ class MemoryManager(TrashActions):
         self.writer.reconcile()
         with self.writer.read_snapshot() as connection:
             nodes, mounts = _index_view(connection)
-            result = _audit_snapshot(connection, nodes, mounts)
+            result = _audit_snapshot(connection, self.writer.indexer, nodes, mounts)
         result["git"] = _git_status(self.writer.root)
         return result
+
+
+def _recent_rounds(db, limit: int) -> list[dict]:
+    """Group marked writes, independently of which hashes were later reviewed."""
+    rounds = {}
+    for row in history.records(db):  # newest first, including the effect of undoing an undo
+        info = row["info"]
+        key = info.get("round_id")
+        if not key or row["state"] != "committed" or not info.get("item_id"):
+            continue
+        if key not in rounds and len(rounds) >= limit:
+            continue
+        if not any(f["before"] != f["after"] for f in row["files"]):
+            continue
+        group = rounds.setdefault(key, dict(round_id=key, last_change_at=row["time"], items={}))
+        item = group["items"].setdefault(info["item_id"], dict(
+            item_id=info["item_id"], last_reason=info.get("reason", ""), node_ids=set(),
+            transactions=0, undone=0,
+        ))
+        item["node_ids"].update(node for node, _ in info.get("documents", ()))
+        item["transactions"] += 1
+        item["undone"] += int(row["undone"])
+    for group in rounds.values():
+        items = group["items"] = list(group["items"].values())
+        group["changed_count"] = len({node for item in items for node in item["node_ids"]})
+        for item in items:
+            item["node_ids"] = sorted(item["node_ids"])
+    return list(rounds.values())
 
 
 def _index_view(connection: sqlite3.Connection) -> tuple[dict[str, _Node], dict[str, set[str]]]:
@@ -208,7 +238,7 @@ def _index_view(connection: sqlite3.Connection) -> tuple[dict[str, _Node], dict[
     return nodes, mounts
 
 
-def _audit_snapshot(connection: sqlite3.Connection, nodes: dict[str, _Node], mounts: dict[str, set[str]]) -> dict:
+def _audit_snapshot(connection: sqlite3.Connection, indexer, nodes: dict[str, _Node], mounts: dict[str, set[str]]) -> dict:
     dangling_topics, virtual_topics, attached = [], [], set()
     titles = defaultdict(list)
     for node in nodes.values():
@@ -246,6 +276,10 @@ def _audit_snapshot(connection: sqlite3.Connection, nodes: dict[str, _Node], mou
                                  and node_id not in attached),
         "dangling_relations": [{"src_id": source, "dst_id": target, "rel_type": kind}
                                for source, target, kind in relations if target not in nodes],
+        "self_relations": [{"node_id": source, "rel_type": kind} for source, target, kind in relations
+                           if source == target and kind in {"extends", "derives", "caused_by", "succeeds_topic"}],
+        "unresolved_wikilinks": [dict(node_id=source, target=target, reason=reason)
+                                 for source, _, target, reason in indexer.unresolved_wikilinks(connection)],
         "missing_note_refs": [{"node_id": node_id, "path": path} for node_id, path in connection.execute(
             "SELECT node_id, vault_rel_path FROM vault_refs WHERE NOT exists_in_vault ORDER BY node_id, vault_rel_path"
         )],

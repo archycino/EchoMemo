@@ -95,6 +95,7 @@ const fieldNames: Record<string, string> = {
   status: "生命周期",
   pinned: "常驻",
   keywords: "关键词",
+  glossary_terms: "唤醒关键词",
   topic_ids: "所属主题",
   ...relationFields,
 };
@@ -660,13 +661,14 @@ function App() {
       candidate.base.content_hash !== view.doc?.content_hash
     )
       return;
+    const patch = changes(candidate);
+    if (Array.isArray(patch.keywords) && !patch.keywords.length) {
+      tell("请至少填写一个关键词。");
+      setPending(undefined);
+      return;
+    }
     setBusy(true);
     if (!inline) tell("");
-    const patch = changes(candidate);
-    if ("keywords" in patch)
-      patch.keywords = candidate.value.keywords
-        .map((s) => s.trim())
-        .filter(Boolean);
     if (typeof patch.group === "string") patch.group = patch.group.trim();
     if ("topic_ids" in patch) {
       patch.topics = patch.topic_ids;
@@ -688,8 +690,10 @@ function App() {
         allow_shrink: allowShrink,
       };
       type Saved =
+        | { ok: true; unchanged: true }
         | {
             ok: true;
+            unchanged?: false;
             content_hash: string;
             warnings: string[];
             auto_filled: { updated: string };
@@ -715,6 +719,7 @@ function App() {
       }
       if (inline) {
         retainInline();
+        if (result.unchanged) return;
         // A poll started before this write must not replace the new version.
         writeEpoch.current += 1;
         const saved = result;
@@ -759,9 +764,11 @@ function App() {
       else reload((x) => x + 1);
       if (
         payload.content !== undefined ||
-        ["title", "summary", "keywords"].some((k) => k in patch)
+        ["title", "summary", "keywords", "glossary_terms"].some(
+          (k) => k in patch,
+        )
       )
-        tell("已保存");
+        tell(result.unchanged ? "内容没有变化" : "已保存");
     } catch (e) {
       setPending(undefined);
       if (e instanceof Failure && e.code === "journal_shrink" && !inline) {
@@ -805,6 +812,7 @@ function App() {
   );
   const handleShortcut = useEffectEvent((e: KeyboardEvent) => {
     const opened = document.querySelector("dialog[open]");
+    if (e.isComposing) return;
     if (
       (e.ctrlKey || e.metaKey) &&
       !e.altKey &&
@@ -1174,7 +1182,9 @@ function App() {
                   key={label}
                   disabled={busy}
                   aria-pressed={settingsTab === label}
-                  aria-description={label === "软件更新" ? updates.notice : undefined}
+                  aria-description={
+                    label === "软件更新" ? updates.notice : undefined
+                  }
                   title={label === "软件更新" ? updates.notice : undefined}
                   onClick={() => {
                     if (label === "共享管理") openSharing(true);
@@ -1569,6 +1579,7 @@ function App() {
               {draft ? (
                 <>
                   <EditorialFields
+                    key={key}
                     doc={doc}
                     disabled={busy || switching}
                     change={(patch) =>

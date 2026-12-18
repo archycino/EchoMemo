@@ -1,6 +1,6 @@
 [project]
 name = "echomemo"
-version = "0.6.0"
+version = "0.6.1"
 description = "Local Markdown memory engine"
 readme = "README.md"
 authors = [{name = "ArchyCino"}]

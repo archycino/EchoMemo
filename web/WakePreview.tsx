@@ -10,7 +10,7 @@ const labels = {
   core: ["全文常驻", "var(--accent)"],
   topics: ["主题与常驻摘要", "var(--wake-topics)"],
   recent: ["近期记忆", "var(--wake-recent)"],
-  glossary: ["词条", "var(--wake-glossary)"],
+  glossary: ["唤醒关键词", "var(--wake-glossary)"],
 };
 type Part = { key: keyof typeof labels; text: string; bytes: number };
 const preference = "echo.wakeReference";
@@ -196,7 +196,7 @@ export function WakePreview({ role }: { role: Role }) {
                 )}{" "}
               </p>
               <p>
-                词条来自未归档记忆，可按完整词条查找原文。共享内容通过召回查询。参考预算仅用于比较篇幅，按完整文本的
+                唤醒关键词来自未归档记忆中点亮的标签。同名只列一次，取消展示仍可按关键词查找。共享内容通过召回查询。参考预算仅用于比较篇幅，按完整文本的
                 UTF-8 字节数估算。
               </p>
             </Disclosure>

@@ -32,19 +32,20 @@ def selection(db, *, topics=(), folder=None, status=(), date_from=None, date_to=
     return " AND ".join(clauses) or "1", args
 
 
-def browse(db, *, topics_only=None, top_k=100, offset=0, **filters):
+def browse(db, *, topics_only=None, top_k=100, offset=0, include_meta=False, **filters):
     if topics_only is None:
         topics_only = not any(filters.values())
     where, args = selection(db, layer="L_topic" if topics_only else None, **filters)
-    sql = f"SELECT node_id,title,summary,folder,layer,status,raw_date FROM nodes WHERE {where}"
+    sql = f"""SELECT node_id,title,summary,folder,layer,status,raw_date,
+                     updated_date,importance,pinned,topic_group,module_type FROM nodes WHERE {where}"""
     if topics_only and not any(filters.values()):
-        sql += """ UNION SELECT DISTINCT topic_id,'','','','virtual','','' FROM node_topics
+        sql += """ UNION SELECT DISTINCT topic_id,'','','','virtual','','','','','','','' FROM node_topics
                    WHERE NOT EXISTS (SELECT 1 FROM nodes WHERE node_id=topic_id AND layer='L_topic')"""
     rows = db.execute(sql + " ORDER BY folder,title,node_id LIMIT ? OFFSET ?",
                       (*args, top_k + 1, offset)).fetchall()
     entries = []
     entities = {}
-    for key, title, summary, _folder, layer, status, day in rows[:top_k]:
+    for key, title, summary, folder, layer, status, day, updated, importance, pinned, group, module in rows[:top_k]:
         entry = dict(id=key, title=title, summary=summary)
         if layer == "virtual":
             entry = dict(id=key, is_virtual=True, hint="此编号没有实体主题。按编号浏览成员，可在成员中修正归属。")
@@ -56,6 +57,10 @@ def browse(db, *, topics_only=None, top_k=100, offset=0, **filters):
             entry["date"] = day
         if status and status != "active":
             entry["status"] = status
+        if include_meta and layer != "virtual":
+            entry.update(folder=folder, updated=updated, importance=importance, pinned=pinned)
+            if layer == "L_topic":
+                entry.update(group=group, module_type=module)
         entries.append(entry)
     for child, topic in topic_mounts(db, entities):
         entities[child].setdefault("topics", []).append(topic)

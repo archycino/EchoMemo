@@ -4,10 +4,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 import json
 from difflib import unified_diff
+from os.path import normcase
 
 from .errors import WriteError
 from .models import MarkdownError, MemoryDocument
-from .recovery import FileMutation, TrashMove, content_hash, existing_library_id, read_bytes
+from .recovery import FileMutation, TrashMove, content_hash, existing_library_id, read_bytes, resolve_memory_spelling
 from .relations import WRITTEN_RELATIONS
 from .share_changes import SharingImpact
 from .share_scope import digest
@@ -111,26 +112,13 @@ def mark(w, tx, versions, reviewed):
     return {"ok": True}
 
 
-def _components(db, rows):
-    # Keep a multi-call item together. Shared paths also need one reverse timeline.
+def _components(rows):
+    # Only an item or a shared document needs one reverse timeline.
+    # Check references against the proposed texts in UndoGraph.
     groups = []
-    touched = {node for row in rows for node, _ in row["info"].get("documents", [])}
-    related = {}
-    if len(rows) > 1:
-        for source, target in db.execute("SELECT child_id,topic_id FROM node_topics UNION ALL "
-                                         "SELECT src_id,dst_id FROM node_relations"):
-            if source in touched and target in touched:
-                related.setdefault(source, set()).add(target)
     for r in rows:
-        keys = {("path", f["path"].casefold()) for f in r["files"]}
-        for node, _ in r["info"].get("documents", []):
-            keys.add(("node", node))
-            keys.update(("node", other) for other in related.get(node, ()))
-        # After removal the live index no longer contains the mount.
-        for f in r["files"]:
-            for parent in (f["entry"] or {}).get("parents", []):
-                if parent in touched:
-                    keys.add(("node", parent))
+        keys = {("path", normcase(f["path"])) for f in r["files"]}
+        keys.update(("node", node) for node, _ in r["info"].get("documents", []))
         if item := r["info"].get("item_id"):
             keys.add(("item", item))
         ids = {r["tx"]}
@@ -144,17 +132,21 @@ def _components(db, rows):
         yield [r for r in rows if r["tx"] in ids]
 
 
-def _check_later_writes(timeline, selected):
+def _check_later_writes(timeline, ids):
     # Equal bytes alone do not identify a later deliberate return to the
     # same wording. Ignore paired reversals, but respect other later writes.
+    selected = set(ids)
     later = set()
     for row in timeline:
-        paths = {f["path"] for f in row["files"] if f["before"] != f["after"]}
+        paths = (f["path"] for f in row["files"] if f["before"] != f["after"])
         if row["tx"] in selected:
-            if overlap := later & paths:
-                raise WriteError("conflict", "另有后续写入，保留现文。请核对 " + "、".join(sorted(overlap)))
+            if overlap := sorted(path for path in paths if normcase(path) in later):
+                raise WriteError("conflict", "另有后续写入，保留现文。请核对 " + "、".join(overlap))
+            selected.remove(row["tx"])
+            if not selected:
+                break
         elif not row["undone"] and not row["info"].get("undo") and row["state"] == "committed":
-            later.update(paths)
+            later.update(map(normcase, paths))
 
 
 @dataclass(frozen=True)
@@ -178,19 +170,22 @@ def _inverse(w, db, rows):
             raise WriteError("conflict", "有未完整提交的操作，请逐篇核对。")
         for f in row["files"]:
             path = f["path"]
+            key = normcase(path)
             before, after = original(db, f["before"]), original(db, f["after"])
-            if path not in latest:
-                latest[path] = (read_bytes(w.root, path), f["entry"])
-                targets[path] = latest[path][0]
-            if targets[path] != after:
+            if key not in latest:
+                current = read_bytes(w.root, path)
+                latest[key] = (path, current, f["entry"])
+                targets[key] = current
+            if targets[key] != after:
                 raise WriteError("conflict", f"{path} 后来又改过或中间另有修改，保留现文。")
-            targets[path] = before
+            targets[key] = before
     files = []
     nodes = set()
-    for path, target in targets.items():
-        current, entry = latest[path]
+    for key, target in targets.items():
+        path, current, entry = latest[key]
         if target == current:
             continue
+        path = resolve_memory_spelling(w.root, path)
         old = w._parse(current, path) if current is not None else None
         doc = w._parse(target, path) if target is not None else None
         node = (old or doc).id
@@ -210,7 +205,7 @@ def _inverse(w, db, rows):
             if not entry or entry.get("action") != "trash":
                 raise WriteError("conflict", "找不到对应回收记录。")
             saved, _, restored = _plan_restore(w, db, entry["entry_id"], entry["content_hash"], check_dependencies=False)
-            if restored.rel_path != path:
+            if normcase(restored.rel_path) != key:
                 raise WriteError("conflict", "回收位置已变化。")
             change = FileMutation(path, None, target)
             action = dict(action="trash_restore", entry_id=entry["entry_id"])
@@ -233,8 +228,9 @@ def _outgoing(doc):
 
 
 class UndoGraph:
-    def __init__(self, indexer, db):
+    def __init__(self, indexer, db, candidates):
         self.indexer = indexer
+        self.candidates = set(candidates)
         self.nodes = {node: (path, title, layer) for node, path, title, layer in db.execute(
             "SELECT node_id,rel_path,title,layer FROM nodes")}
         self.edges = list(db.execute("SELECT src_id,rel_type,dst_id FROM node_relations WHERE rel_type!='wikilink' "
@@ -260,29 +256,39 @@ class UndoGraph:
         edges.extend((source, kind, target) for source, doc in restored_or_changed.items()
                      for kind, target in _outgoing(doc))
 
+        required, referenced = {}, {}
         if links:
             # Resolve surviving inputs with proposed names. Keep the outgoing names of moved
             # documents visible for this check so a link cannot disappear merely by deleting its target.
             resolve = self._resolver(remaining | moves)
-            resolve_previous = self._resolver(self.nodes) if moves else None
+            renamed = {node: self._resolver({node: remaining[node]}) for node, doc in restored_or_changed.items()
+                       if node in self.nodes and doc.title != self.nodes[node][1]}
+            resolve_previous = self._resolver(self.nodes) if moves or renamed else None
             missing = {node: entry for node, entry in self.bin.items() if node not in remaining}
             resolve_missing = self._resolver(remaining | missing) if missing else None
             for source, wiki in links.items():
                 for link in wiki:
                     target = resolve(link)
-                    if target is None and resolve_missing and source in files and link not in self.links.get(source, ()):
+                    kept = source not in files or link in self.links.get(source, ())
+                    if target is None and resolve_missing and not kept:
                         target = resolve_missing(link)
                     if target is not None:
                         edges.append((source, "wikilink", target))
-                    if resolve_previous and link in self.links.get(source, ()):
-                        previous = resolve_previous(link)
-                        if previous in moves:
-                            edges.append((source, "wikilink", previous))
+                    if not resolve_previous or (not kept and target is not None):
+                        continue
+                    previous = resolve_previous(link)
+                    if previous in moves:
+                        edges.append((source, "wikilink", previous))
+                    elif previous is not None and previous != target:
+                        # A rename can hide its own title or make another title ambiguous.
+                        for node, matches in renamed.items():
+                            if node == previous or matches(link):
+                                referenced.setdefault(node, f"{source} 仍通过 [[{link}]] 引用 {previous}，请先核对标题。")
 
         previous_edges = {source: _outgoing(edit.old) for source, edit in files.items() if edit.old is not None}
-        required, referenced = {}, {}
         dependencies = {}
-        for source, kind, target in sorted(set(edges)):
+        # When a cycle has to stay, show the outside reference that kept it in place.
+        for source, kind, target in sorted(set(edges), key=lambda edge: (edge[0] in self.candidates, edge)):
             if target in moves:
                 referenced.setdefault(target, f"{target} 仍被 {source} 引用（{kind}），请核对引用后再撤回。")
                 continue
@@ -337,11 +343,12 @@ def _dependencies(w, db, groups, blocked):
                 raise WriteError("conflict", "同编号涉及多个位置，请逐项核对。")
             files[edit.node] = edit
             owners[edit.node] = ids
-    if not any(edit.old is None or edit.doc is None or _outgoing(edit.old) != _outgoing(edit.doc)
+    if not any(edit.old is None or edit.doc is None or edit.old.title != edit.doc.title
+               or _outgoing(edit.old) != _outgoing(edit.doc)
                or edit.old.wikilinks != edit.doc.wikilinks for edit in files.values()):
         return list(files.values())
 
-    graph = UndoGraph(w.indexer, db)
+    graph = UndoGraph(w.indexer, db, files)
     excluded = {}
     while True:
         errors, dependencies = graph.check(files)
@@ -392,11 +399,11 @@ def undo(w, tx, *, whole=False, token=None, request_id=None):
             timeline = records(db)
             rows = select(timeline, tx, whole)
             groups, blocked = {}, []
-            for group in _components(db, [r for r in rows if not r["undone"]]):
+            for group in _components([r for r in rows if not r["undone"]]):
                 ids = tuple(r["tx"] for r in group)
                 try:
                     edits = _inverse(w, db, group)
-                    _check_later_writes(timeline, set(ids))
+                    _check_later_writes(timeline, ids)
                     if not edits:
                         raise WriteError("conflict", "没有需要写回的差异。")
                 except (WriteError, MarkdownError) as exc:

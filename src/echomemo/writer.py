@@ -27,6 +27,7 @@ from .recovery import (
     fits_filename_limits, resolve_memory_spelling, unique_index_entry,
 )
 from .share_changes import NEWLY_READABLE, sharing_effects
+from .tokenizer import normalize_text
 
 
 LIST_FIELDS = {"topics", "keywords", "glossary_terms", "note_refs"} | WRITTEN_RELATIONS
@@ -41,13 +42,14 @@ class WriteResult:
     id: str
     rel_path: str
     content_hash: str
-    tx_id: str
+    tx_id: str | None
     auto_filled: dict
     similar_hints: list[dict]
     warnings: list[str]
     layer: Layer
     folder: str
     pinned: PinMode
+    unchanged: bool = False
 
 
 def _metadata(updates: Mapping[str, object]) -> dict:
@@ -78,6 +80,50 @@ def _metadata(updates: Mapping[str, object]) -> dict:
     if "date" in values and not parse_date_range(values["date"])[0]:
         raise WriteError("invalid_metadata", "date must be a valid YYYY-MM-DD day or an ordered YYYY-MM-DD..YYYY-MM-DD range")
     return values
+
+
+def _keyword_names(values):
+    """Index spellings by the same identity used for exact lookup and briefing."""
+    names = {}
+    for value in values:
+        if key := normalize_text(value):
+            names.setdefault(key, value.strip())
+    return names
+
+
+def _normalize_keywords(metadata: dict, previous: MemoryDocument | None = None) -> dict:
+    """Synchronize an explicit edit without migrating untouched imported headers."""
+    edit_words = "keywords" in metadata
+    edit_wake = "glossary_terms" in metadata
+    if not (edit_words or edit_wake):
+        return metadata
+
+    old_words = previous.keywords if previous else ()
+    old_wake = previous.glossary_terms if previous else ()
+    words = _keyword_names(metadata.get("keywords", old_words))
+    wake = _keyword_names(metadata.get("glossary_terms", old_wake))
+    result = metadata.copy()
+    if edit_wake:
+        if not edit_words and previous:
+            # Turning off a legacy wake-only name must leave it searchable.
+            for key, name in _keyword_names(old_wake).items():
+                words.setdefault(key, name)
+        if words or (previous and not edit_words):
+            # Do not fill a missing required create field or an explicitly empty list.
+            for key, name in wake.items():
+                words.setdefault(key, name)
+    elif old_wake:
+        original = _keyword_names(old_words)
+        wake = {key: name for key, name in wake.items() if key in words or key not in original}
+
+    if edit_words or list(words.values()) != list(old_words):
+        result["keywords"] = list(words.values())
+    selected = [words.get(key, name) for key, name in wake.items()]
+    if tuple(selected) != old_wake:
+        result["glossary_terms"] = selected
+    else:
+        result.pop("glossary_terms", None)
+    return result
 
 
 def _relation_targets(changes) -> dict[str, list[str]]:
@@ -115,15 +161,17 @@ def _candidate_name(title: str) -> str:
     return value
 
 
-def _validate_layout(layer: Layer, metadata: dict, warnings: tuple[str, ...] = ()) -> None:
+def _layout_metadata(layer: Layer, metadata: dict, warnings: tuple[str, ...] = ()) -> dict:
     if metadata.get("layer", layer) != layer:
         raise WriteError("layer_folder_mismatch", "The requested layer does not match the containing folder")
     if layer == "L_topic":
         nested = metadata.get("topics", "topic_nesting_forbidden" in warnings)
         if nested:
             raise WriteError("topic_nesting_forbidden", "An L_topic drawer cannot be attached to other drawers")
-    elif metadata.get("group") or metadata.get("module_type"):
+        return metadata
+    if metadata.get("group", "").strip() or metadata.get("module_type", "").strip():
         raise WriteError("invalid_metadata", "Only topics in 00_Topics can have group or module_type")
+    return {key: value for key, value in metadata.items() if key not in ("group", "module_type")}
 
 
 def _fingerprint(payload: dict) -> str:
@@ -296,15 +344,20 @@ class Writer:
                              current_hash=next(iter(conflicts.values())) if len(changes) == 1 else None)
         return result["response"]
 
-    @staticmethod
-    def _response(document, path, raw, auto_filled, *, requested_status: str | None):
+    def _response(self, document, metadata, auto_filled, *, previous=None):
         warnings = list(document.warnings)
         warnings.extend(f"missing_{field}" for field in document.missing_fields)
-        if requested_status == "archived" and document.pinned != "false":
+        if (document.status == "archived" and document.pinned != "false"
+                and (previous is None or previous.status != document.status or previous.pinned != document.pinned)):
             warnings.append(ARCHIVED_PIN_WARNING)
-        return {"ok": True, "id": document.id, "rel_path": path, "content_hash": content_hash(raw),
+        if (document.layer == "L_topic" and "module_type" in metadata and self.modules
+                and document.module_type not in self.modules.specs):
+            warnings.append("unknown_module_type")
+        unchanged = previous is not None and previous.content_hash == document.content_hash
+        return {"ok": True, "id": document.id, "rel_path": document.rel_path, "content_hash": document.content_hash,
                 "layer": document.layer, "folder": document.folder, "pinned": document.pinned,
-                "auto_filled": auto_filled, "similar_hints": [], "warnings": warnings}
+                "unchanged": unchanged, "auto_filled": {} if unchanged else auto_filled,
+                "similar_hints": [], "warnings": warnings}
 
     def _replay(self, request_id, receipt, payload) -> WriteResult:
         saved_hash, response = receipt
@@ -361,7 +414,6 @@ class Writer:
         if not is_valid_path_component(folder):
             raise WriteError("invalid_path", "Expected a valid top-level memory directory")
         layer = folder_layer(folder)
-        _validate_layout(layer, meta)
         if layer == "L_topic":
             folder = TOPIC_FOLDER
         policy = self.config.folder_policy(folder)
@@ -375,6 +427,8 @@ class Writer:
         body = _normalize_newlines(body)
         meta = {**meta, "title": supplied_title}
         request = {"id": node_id, "folder": folder, "sub_folder": sub_folder, "body": body, "metadata": meta}
+        # Keep the original request fingerprint even when omitting empty topic fields on disk.
+        meta = _layout_metadata(layer, meta)
         if context := change_context():
             request["change"] = context
         if request_id and (receipt := self.store.receipt(request_id)):
@@ -382,6 +436,7 @@ class Writer:
         if request_id and (failed := self.store.failed_request(request_id)):
             raise WriteError("conflict", "这次新建已记录冲突。请先核对原文和变更历史，避免重复新建。",
                              request_id=request_id, **failed)
+        meta = _normalize_keywords(meta)
         today = self.today().isoformat()
         date_value = meta.get("date", today)
         anchor = parse_date_range(date_value)[1] if layer == "L_detail" and policy.monthly_archive else ""
@@ -435,7 +490,7 @@ class Writer:
             review(doc)
         else:
             self._require_sharing_review({}, doc)
-        response = self._response(doc, path, raw, auto_filled, requested_status=meta.get("status"))
+        response = self._response(doc, meta, auto_filled)
         return WriteResult(**self._conclude([FileMutation(path, None, raw)], response, request_id=request_id,
                                            request_hash=_fingerprint(request), hint_query={"node_id": doc.id, "title": doc.title,
                                            "keywords": list(doc.keywords[:3])}))
@@ -445,6 +500,27 @@ class Writer:
         with self._change():
             return self._edit("update", node_id, content, None, None, expected_hash, allow_shrink,
                               _metadata(metadata), review)
+
+    def _same_metadata(self, previous, old, metadata):
+        # An imported header can serialize differently without changing any requested value.
+        proposed = patch_frontmatter(old, metadata) if metadata else old
+        if proposed == old:
+            return True
+        if "note_refs" in metadata:
+            # Reading combines header references with links in the body. An inline link
+            # must not hide the removal of an identical explicit reference.
+            previous = self._parse(replace_body(old, ""), previous.rel_path)
+            proposed = replace_body(proposed, "")
+        parsed = self._parse(proposed, previous.rel_path)
+        return (parsed.warnings == previous.warnings
+                and all(getattr(parsed, key) == getattr(previous, key) for key in metadata))
+
+    def _edited_document(self, previous, old, metadata, today, *, body_edit=None):
+        if body_edit is None and self._same_metadata(previous, old, metadata):
+            return old, previous
+        raw = patch_frontmatter(old if body_edit is None else body_edit,
+                                {**metadata, "layer": previous.layer, "id": previous.id, "updated": today})
+        return raw, self._parse(raw, previous.rel_path)
 
     def _edit(self, mode, node_id, content, old_text, new_text, expected_hash, allow_shrink, metadata, review=None,
               *, add_relations=None, remove_relations=None):
@@ -466,29 +542,36 @@ class Writer:
             merged = tuple(dict.fromkeys(key for key in (*existing, *add) if key not in remove))
             if merged != existing:
                 metadata[kind] = list(merged)
-        _validate_layout(previous.layer, metadata, previous.warnings)
+        if mode == "update" and content is None and not (metadata or additions or removals):
+            raise WriteError("invalid_content", "Update requires content or metadata")
+        metadata = _layout_metadata(previous.layer, metadata, previous.warnings)
+        metadata = _normalize_keywords(metadata, previous)
         # A plain note has no header yet. Establish the boundary before an edit
         # can introduce a leading Markdown rule or a YAML example into its body.
-        today = self.today().isoformat()
-        raw = patch_frontmatter(old, {**metadata, "layer": previous.layer, "id": previous.id, "updated": today})
+        before = old
+        if "missing_id" in previous.warnings and (mode == "patch" or content is not None):
+            before = patch_frontmatter(old, {"layer": previous.layer, "id": previous.id})
+        body_edit = None
         if mode == "append":
             if not content or not content.strip():
                 raise WriteError("invalid_content", "Append requires content")
-            raw = append_body(raw, content)
+            body_edit = append_body(before, content)
         elif mode == "patch":
             if not old_text or new_text is None:
                 raise WriteError("invalid_content", "Patch requires a nonempty old fragment and a replacement")
-            raw = patch_body(raw, old_text, new_text)
+            patched = patch_body(before, old_text, new_text)
+            if _normalize_newlines(old_text) != _normalize_newlines(new_text):
+                body_edit = patched
         elif content is not None:
             policy = self.config.folder_policy(previous.folder)
-            if (policy.protect_shrink and not allow_shrink
-                    and len(_normalize_newlines(content)) < len(_normalize_newlines(previous.body)) * 0.7):
+            original, replacement = _normalize_newlines(previous.body), _normalize_newlines(content)
+            if policy.protect_shrink and not allow_shrink and len(replacement) < len(original) * 0.7:
                 raise WriteError("journal_shrink", "Confirm this full replacement with allow_shrink")
-            raw = replace_body(raw, content)
-        elif not (metadata or additions or removals):
-            raise WriteError("invalid_content", "Update requires content or metadata")
+            if replacement != original:
+                body_edit = replace_body(before, content)
 
-        document = self._parse(raw, path)
+        today = self.today().isoformat()
+        raw, document = self._edited_document(previous, old, metadata, today, body_edit=body_edit)
         # Keep untouched legacy omissions editable. A full rewrite still requires every field.
         touched = set(metadata)
         if document.body != previous.body:
@@ -507,7 +590,9 @@ class Writer:
             review(previous, document)
         elif previous.topics != document.topics:
             self._require_sharing_review({node_id: {"topics": document.topics}}, expected_hashes={node_id: expected})
-        response = self._response(document, path, raw, {"updated": today}, requested_status=metadata.get("status"))
+        response = self._response(document, metadata, {"updated": today}, previous=previous)
+        if response["unchanged"]:
+            return WriteResult(**response, tx_id=None)
         return WriteResult(**self._conclude([FileMutation(path, expected, raw)], response))
 
     def patch_metadata(self, node_id: str, updates: Mapping[str, object], *, expected_hash: str) -> WriteResult:
@@ -573,18 +658,19 @@ class Writer:
             ordered_targets = sorted(ids, key=lambda node_id: found[node_id][0])
             for node_id in ordered_targets:
                 path, raw, previous = found[node_id]
-                metadata = _metadata(changes[node_id])
-                _validate_layout(previous.layer, metadata, previous.warnings)
-                new = patch_frontmatter(raw, {**metadata, "layer": previous.layer, "id": node_id, "updated": today})
-                result = self._parse(new, path)
+                metadata = _layout_metadata(previous.layer, _metadata(changes[node_id]), previous.warnings)
+                metadata = _normalize_keywords(metadata, previous)
+                new, result = self._edited_document(previous, raw, metadata, today)
                 _require_content(result, previous, touched=metadata)
                 self._check_new_relations(result, previous, current_db=db)
                 if not review and previous.topics != result.topics:
                     changed_topics[node_id] = {"topics": result.topics}
-                results[node_id] = self._response(result, path, new, {"updated": today},
-                                                  requested_status=metadata.get("status"))
-                mutations.append(FileMutation(path, expected_hashes[node_id], new))
+                results[node_id] = self._response(result, metadata, {"updated": today}, previous=previous)
+                if not results[node_id]["unchanged"]:
+                    mutations.append(FileMutation(path, expected_hashes[node_id], new))
             if changed_topics:
                 self._require_sharing_review(changed_topics, expected_hashes=expected_hashes, current_db=db)
             snapshots.close()
-            return self._conclude(mutations, {"ok": True, "nodes": results})
+            if not mutations:
+                return {"ok": True, "nodes": results, "unchanged": True, "tx_id": None}
+            return self._conclude(mutations, {"ok": True, "nodes": results, "unchanged": False})

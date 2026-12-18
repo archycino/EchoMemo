@@ -1,5 +1,6 @@
 from contextlib import closing
 from contextvars import Context
+import os
 from pathlib import Path
 import sqlite3
 
@@ -286,19 +287,117 @@ def test_missing_original_blocks_pending_replay(library):
         assert path.read_bytes()!=raw
 
 
-def test_dependent_item_stays_with_conflicted_topic(library):
+@pytest.mark.parametrize("conflicted", ["T", "N"])
+def test_round_can_undo_independent_edits_to_a_topic_and_related_members(library, conflicted):
     with EchoMemoService(*library) as s:
-        topic=s.memory_write("create",folder="00_Topics",node_id="T",title="北馆",summary="通知",
-                             keywords=["北馆"],content="主题")
-        note=s.memory_write("create",node_id="N",title="凭证",summary="条件",keywords=["领取"],
-                            content="周四",topics=["T"])
-        t=edit(s,topic,"地点")
-        n=edit(s,note,"凭证","b")
-        path=s.writer.root/t["rel_path"]
-        path.write_bytes(path.read_bytes()+b"manual")
-        plan=h.undo(s.writer,n["tx_id"],whole=True)
+        topic = s.memory_write("create", folder="00_Topics", node_id="T", title="北馆", summary="通知",
+                               keywords=["北馆"], content="主题")
+        note = s.memory_write("create", node_id="N", title="凭证", summary="条件", keywords=["领取"],
+                              content="周四", topics=["T"])
+        extra = s.memory_write("create", node_id="M", title="补充通知", summary="时间", keywords=["领取"],
+                               content="参考 [[凭证]]。", topics=["T"], extends=["N"])
+        originals = {n["id"]: n for n in (topic, note, extra)}
+        edits = {
+            "T": s.invoke("memory_write", dict(mode="update", node_id="T", summary="地点",
+                          expected_hash=topic["content_hash"], change=context("topic"))),
+            "N": edit(s, note, "纸质凭证", "proof"),
+            "M": edit(s, extra, "下午领取", "time"),
+        }
+        w = s.writer
+        path = w.root / edits[conflicted]["rel_path"]
+        manual = path.read_bytes() + b"manual"
+        path.write_bytes(manual)
+        result = apply(w, edits[conflicted]["tx_id"], whole=True)
+        assert [b["ids"] for b in result["blocked"]] == [[edits[conflicted]["tx_id"]]]
+        assert set(result["accepted"]) == {e["tx_id"] for node, e in edits.items() if node != conflicted}
+        assert path.read_bytes() == manual
+        for node in originals.keys() - {conflicted}:
+            assert s.memory_read(node)["content_hash"] == originals[node]["content_hash"]
+
+
+def test_round_keeps_different_files_in_the_same_item_together(library):
+    with EchoMemoService(*library) as s:
+        a = edit(s, create(s), "侧门")
+        b = edit(s, create(s, "E31"), "带凭证")
+        path = s.writer.root / b["rel_path"]
+        path.write_bytes(path.read_bytes() + b"manual")
+        plan = h.undo(s.writer, a["tx_id"], whole=True)
         assert not plan["accepted"]
-        assert set(plan["blocked"][0]["ids"])=={t["tx_id"],n["tx_id"]}
+        assert plan["blocked"][0]["ids"] == [b["tx_id"], a["tx_id"]]
+
+
+def test_undo_title_change_keeps_a_surviving_wikilink_resolvable(library):
+    with EchoMemoService(*library) as s:
+        target = create(s)
+        source = create(s, "E31")
+        renamed = s.invoke("memory_write", dict(mode="update", node_id=target["id"], title="北馆领取说明",
+                           expected_hash=target["content_hash"], change=context("title")))
+        link = edit(s, source, "详见 [[北馆领取说明]]。", "link")
+        tx = renamed["tx_id"]
+        w = s.writer
+        assert not h.undo(w, tx)["accepted"]
+        plan = h.undo(w, tx, whole=True)
+        assert set(plan["accepted"]) == {tx, link["tx_id"]}
+        path = w.root / link["rel_path"]
+        path.write_bytes(path.read_bytes() + b"manual")
+        with pytest.raises(WriteError):
+            h.undo(w, tx, whole=True, token=plan["token"])
+        blocked = h.undo(w, tx, whole=True)
+        assert not blocked["accepted"]
+        assert any(b["ids"] == [tx] and "E31" in b["reason"] for b in blocked["blocked"])
+
+
+@pytest.mark.parametrize("reference", ["E17领取", "E17"])
+def test_reverting_a_title_checks_ambiguous_names_but_keeps_id_links(reference, library):
+    with EchoMemoService(*library) as s:
+        note = create(s)
+        tx = s.memory_write("update", node_id="E17", title="新地点", expected_hash=note["content_hash"])["tx_id"]
+        other = create(s, "E31")
+        s.memory_write("update", node_id="E31", title="E17领取", expected_hash=other["content_hash"])
+        s.memory_write("create", node_id="C", title="领取通知", summary="时间", keywords=["领取"],
+                       content=f"见 [[{reference}]]。")
+        plan = h.undo(s.writer, tx)
+        if reference == "E17":
+            assert plan["accepted"] == [tx]
+        else:
+            assert not plan["accepted"] and "C" in plan["blocked"][0]["reason"]
+
+
+@pytest.fixture
+def case_renamed_note(library):
+    if os.name != "nt":
+        pytest.skip("Windows 路径大小写别名")
+    with EchoMemoService(*library) as s:
+        w = s.writer
+        note = create(s)
+        first = edit(s, note, "侧门")
+        path = w.root / note["rel_path"]
+        alias = path.with_name(path.name.replace("E17", "e17"))
+        if not alias.exists():
+            pytest.skip("测试目录区分大小写")
+        path.rename(path.with_suffix(".tmp")).rename(alias)
+        yield s, note, first, alias.relative_to(w.root).as_posix()
+
+
+def test_undo_uses_current_spelling_and_honours_later_writes_through_a_case_alias(case_renamed_note):
+    s, note, changed, alias = case_renamed_note
+    tx = changed["tx_id"]
+    plan = h.undo(s.writer, tx)
+    assert [f["path"] for f in plan["files"]] == [alias]
+    entry = s.memory_manage("trash", node_id=note["id"], expected_hash=changed["content_hash"], reason="暂存")
+    s.memory_manage("trash_restore", entry_id=entry["entry_id"], expected_hash=changed["content_hash"])
+    later = h.undo(s.writer, tx)
+    assert not later["accepted"] and "后续写入" in later["blocked"][0]["reason"]
+
+
+def test_round_reverses_edits_on_both_sides_of_a_case_only_rename(case_renamed_note):
+    s, note, first, alias = case_renamed_note
+    s.writer.reconcile()
+    second = edit(s, first, "带纸质凭证", "proof")
+    result = apply(s.writer, first["tx_id"], whole=True)
+    assert result["accepted"] == [second["tx_id"], first["tx_id"]]
+    assert s.memory_read(note["id"])["content_hash"] == note["content_hash"]
+    assert s.memory_read(note["id"])["rel_path"] == alias
 
 
 def test_round_can_remove_its_own_topic_and_restore_the_mount(library):
@@ -319,14 +418,19 @@ def test_round_can_remove_its_own_topic_and_restore_the_mount(library):
         assert not s.memory_manage("trash_list")["entries"]
 
 
-def test_round_keeps_topic_with_a_later_member(library):
+@pytest.mark.parametrize("same_round", [False, True])
+def test_round_keeps_topic_with_a_later_or_conflicted_member(library, same_round):
     with EchoMemoService(*library) as s:
         t = s.invoke("memory_write", dict(mode="create", folder="00_Topics", node_id="T", title="北馆",
                      summary="通知", keywords=["领取"], content="主题", change=context("topic")))
-        s.memory_write("create", node_id="N", title="补记", summary="条件", keywords=["领取"],
-                       content="周四", topics=["T"])
+        member = s.memory_write("create", node_id="N", title="补记", summary="条件", keywords=["领取"],
+                                content="周四", topics=["T"], change=context("member") if same_round else None)
+        if same_round:
+            path = s.writer.root / member["rel_path"]
+            path.write_bytes(path.read_bytes() + b"manual")
         plan = h.undo(s.writer, t["tx_id"], whole=True)
-        assert not plan["accepted"] and "N" in plan["blocked"][0]["reason"]
+        assert not plan["accepted"]
+        assert any(b["ids"] == [t["tx_id"]] and "N" in b["reason"] for b in plan["blocked"])
 
 
 def test_round_restores_parent_before_child_even_across_items(library):
@@ -390,20 +494,22 @@ def test_round_removes_a_created_target_and_its_reference(library, same_item, ki
                               (a["id"], kind)).fetchone() == (b["id"],)
 
 
-def test_round_blocks_removal_when_a_restored_article_links_to_the_target_title(library):
+@pytest.mark.parametrize("created_in_round", [True, False])
+def test_round_keeps_the_target_title_used_by_a_restored_article(library, created_in_round):
     with EchoMemoService(*library) as s:
         external = s.memory_write("create", node_id="C", title="外部说明", summary="条件", keywords=["领取"],
                                   content="详见 [[新名说明]]。")
         removed = s.invoke("memory_manage", dict(action="trash", node_id="C", reason="整理",
                            expected_hash=external["content_hash"], change=context("restore")))
-        target = s.invoke("memory_write", dict(mode="create", node_id="B", title="原名说明", summary="通知",
-                          keywords=["领取"], content="条件", change=context("remove")))
-        s.invoke("memory_write", dict(mode="update", node_id="B", title="新名说明",
-                 expected_hash=target["content_hash"], change=context("remove")))
-        plan = h.undo(s.writer, target["tx_id"], whole=True)
+        target = s.memory_write("create", node_id="B", title="原名说明", summary="通知", keywords=["领取"],
+                                content="条件", change=context("remove") if created_in_round else None)
+        tx = s.invoke("memory_write", dict(mode="update", node_id="B", title="新名说明",
+                      expected_hash=target["content_hash"], change=context("remove")))["tx_id"]
+        plan = h.undo(s.writer, tx, whole=True)
         assert plan["accepted"] == [removed["tx_id"]]
-        assert "C" in plan["blocked"][0]["reason"] and "wikilink" in plan["blocked"][0]["reason"]
-        h.undo(s.writer, target["tx_id"], whole=True, token=plan["token"])
+        assert "C" in plan["blocked"][0]["reason"]
+        assert ("wikilink" if created_in_round else "新名说明") in plan["blocked"][0]["reason"]
+        h.undo(s.writer, tx, whole=True, token=plan["token"])
         assert s.memory_read("C")["content_hash"] == external["content_hash"]
         assert s.memory_read("B")["title"] == "新名说明"
 

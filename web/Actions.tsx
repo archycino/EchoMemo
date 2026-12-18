@@ -28,11 +28,20 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowRight, Check, FileText, Layers, SearchX } from "lucide-react";
-import { api, binding, Failure, type Role, type Task, type View } from "./data";
+import {
+  api,
+  binding,
+  type KeywordValues,
+  Failure,
+  type Role,
+  type Task,
+  type View,
+} from "./data";
 import "./actions.css";
 import {
   ConfirmModal,
   Disclosure,
+  KeywordField,
   Modal,
   PanelState,
   SearchInput,
@@ -196,7 +205,10 @@ function Composer({
   const [topic, setTopic] = useState(!!task.virtual || !!task.attach),
     [title, setTitle] = useState(task.virtual || ""),
     [summary, setSummary] = useState(""),
-    [terms, setTerms] = useState(""),
+    [terms, setTerms] = useState<KeywordValues>({
+      keywords: [],
+      glossary_terms: [],
+    }),
     [id, setId] = useState(task.virtual || ""),
     [date, setDate] = useState("");
   const [period, setPeriod] = useState(false);
@@ -223,14 +235,7 @@ function Composer({
       layer: topic ? "L_topic" : "L_detail",
       title: title.trim(),
       summary: summary.trim(),
-      keywords: Array.from(
-        new Set(
-          terms
-            .split(/[,，、]/)
-            .map((s) => s.trim())
-            .filter(Boolean),
-        ),
-      ),
+      ...terms,
       node_id: id.trim() || null,
       date: period ? date + ".." + endDate : date || null,
       content: topic ? body : detail,
@@ -350,15 +355,13 @@ function Composer({
             onChange={(e) => setSummary(e.target.value)}
           />
         </label>
-        <label>
-          关键词
-          <input
-            required
-            value={terms}
-            placeholder="别名、专名或常用说法，用逗号分隔"
-            onChange={(e) => setTerms(e.target.value)}
-          />
-        </label>
+        <KeywordField
+          value={terms}
+          change={(next) => {
+            setTerms(next);
+            mark();
+          }}
+        />
         <div className="composerBodyHeading">
           <label htmlFor={bodyId}>正文</label>
           {topic && template?.trim() && (
@@ -462,7 +465,7 @@ function Composer({
             disabled={
               !title.trim() ||
               !summary.trim() ||
-              !terms.replace(/[,，、]/g, "").trim() ||
+              !terms.keywords.length ||
               !(topic ? body : detail).trim() ||
               (!topic && !folder.trim())
             }

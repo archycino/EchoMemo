@@ -1,6 +1,7 @@
 """Local workbench actions. Review the same locked plan that the writer will publish."""
 from contextlib import nullcontext
 from dataclasses import asdict
+import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,6 +11,7 @@ from .errors import WriteError
 from .manage import MemoryManager
 from .share_changes import sharing_effects
 from .share_scope import digest
+from .tokenizer import normalize_text
 
 
 class Input(BaseModel):
@@ -32,6 +34,7 @@ class Create(Target):
     title: str
     summary: str
     keywords: list[str]
+    glossary_terms: list[str] = Field(default_factory=list)
     content: str
     node_id: str | None = None
     date: str | None = None
@@ -69,31 +72,41 @@ def search(service, query):
         return dict(hits=[], more=False)
     if len(terms) > 16:
         raise WriteError("invalid_arguments", "一次最多输入 16 个搜索词。")
-    def matches(*fields):
+    # Search inside the displayed names, including width variants, without
+    # treating JSON delimiters or escaping as part of a name.
+    needles = [normalize_text(term) for term in terms]
+
+    def matches(glossary, keywords, *fields):
         text = "\n".join(fields).casefold()
-        return all(term in text for term in terms)
+        names = normalize_text("\n".join((*json.loads(keywords), *json.loads(glossary))))
+        return all(term in text or needle in names for term, needle in zip(terms, needles))
 
     with service.writer.read_snapshot() as db:
         db.create_function("fold", 1, str.casefold, deterministic=True)
-        db.create_function("matches", 6, matches, deterministic=True)
+        db.create_function("matches", 7, matches, deterministic=True)
         rows = db.execute("""
             WITH page AS MATERIALIZED (
               SELECT node_id FROM nodes
-              WHERE matches(title,node_id,rel_path,keywords_json,summary,body_markdown)
+              WHERE matches(glossary_json,keywords_json,title,node_id,rel_path,summary,body_markdown)
               ORDER BY (fold(node_id)=?) DESC, (instr(fold(title),?)>0) DESC, anchor_date DESC, node_id
               LIMIT 41 OFFSET ?
             )
-            SELECT node_id, coalesce(nullif(summary,''),title), body_markdown FROM page JOIN nodes USING(node_id)
+            SELECT node_id, coalesce(nullif(summary,''),title), body_markdown, glossary_json
+            FROM page JOIN nodes USING(node_id)
             ORDER BY (fold(node_id)=?) DESC, (instr(fold(title),?)>0) DESC, anchor_date DESC, node_id
         """, (query.text.strip().casefold(), terms[0], query.offset,
               query.text.strip().casefold(), terms[0])).fetchall()
     hits = []
-    for node, summary, body in rows[:40]:
+    for node, summary, body, glossary in rows[:40]:
         text = " ".join(body.split())
         folded = text.casefold()
         pos = next((folded.index(t) for t in terms if t in folded), -1)
         start = max(0, pos - 18)
-        excerpt = (("…" if start else "") + text[start:start+86]) if pos >= 0 else summary[:86]
+        if pos >= 0:
+            excerpt = ("…" if start else "") + text[start:start+86]
+        else:
+            name = next((name for name in json.loads(glossary) if any(t in normalize_text(name) for t in needles)), "")
+            excerpt = ("唤醒关键词 · " + name if name else summary)[:86]
         hits.append(dict(id=node, excerpt=excerpt))
     return dict(hits=hits, more=len(rows) > 40)
 
@@ -113,6 +126,8 @@ def check(request, rows, shares, hashes):
 def create(service, request):
     topic = request.layer == "L_topic"
     meta = dict(title=request.title, layer=request.layer, summary=request.summary.strip(), keywords=request.keywords)
+    if request.glossary_terms:
+        meta["glossary_terms"] = request.glossary_terms
     if request.date:
         meta["date"] = request.date
     if topic:

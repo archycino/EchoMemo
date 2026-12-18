@@ -64,6 +64,7 @@ class _Range(_Arguments):
 
 
 class _BrowseArguments(_Range):
+    include_meta: bool = Field(False, description="整理时可展开实体的目录、维护日、重要度、常驻档位及主题的分组和类型。")
     topics_only: bool | None = Field(None, description=(
         "省略时：无筛选仅列主题（含虚拟主题），有筛选则列匹配项；"
         "false 无筛选也列全部明细（含未归类记忆）；true 仅列主题，不可与 topics 同用。"
@@ -138,7 +139,7 @@ class _WriteArguments(_Arguments):
     folder: str | None = Field(None, description="仅 create 可用。默认 03_Journal；新建主题传 00_Topics。")
     sub_folder: str | None = Field(None, description="仅 create 且非主题目录可用；按月归档目录须匹配 YYYY-MM。")
     node_id: str | None = Field(None, description="create 时可选（省略自动生成）；编辑模式必填。")
-    title: str | None = Field(None, description="标题（create 必填）。编辑标题保留原文件路径。")
+    title: str | None = Field(None, description="标题（create 必填）。改标题保留原路径，若正文首行同题，可用 patch 同时替换该行。")
     content: str | None = Field(
         None,
         description="正文（create 必填且不能仅含标题；append 必填且不能是空白；update 传入则整篇替换正文，省略则仅改元数据；patch 不可传）。",
@@ -164,14 +165,14 @@ class _WriteArguments(_Arguments):
         description="仅明细可用（主题不可嵌套）。完整所属主题 ID 列表（整表替换，未知 ID 形成虚拟主题）；仅增删归属优先用 memory_manage(action='topic_retag')。",
     )
     summary: str | None = Field(None, description="一句话结论与适用情境（create 必填）。")
-    keywords: list[str] | None = Field(None, description="检索关键词与自然问法/别名（create 必填；编辑为整表替换）。")
+    keywords: list[str] | None = Field(None, description="全部关键词，含别名、常用说法及唤醒关键词（create 必填；整表替换）。只删关键词时同步取消展示。")
     glossary_terms: list[str] | None = Field(
-        None, description="词条绑定列表（整表替换）。未归档篇目的词条会出现在简报中，按完整词条检索可找到绑定篇。",
+        None, description="唤醒时展示的关键词子集（整表替换）。未归档时在简报中展示。新增的词自动补入 keywords，传 [] 只取消展示。",
     )
     importance: int | None = Field(default=None, description="重要度（1–5 整数）。")
     date: str | None = Field(
         None,
-        description="事件日 YYYY-MM-DD 或区间 start..end。create 省略默认今天；编辑若事件日未变请省略（updated 自动更新）。",
+        description="事件日 YYYY-MM-DD 或区间 start..end。create 省略默认今天。编辑时事件日未变请省略，实际改动才刷新 updated。",
     )
     note_refs: list[str] | None = Field(None, description="关联外部笔记路径列表（整表替换）。")
     add_relations: _RelationTargets | None = Field(
@@ -200,6 +201,10 @@ _ManageAction = Literal["trash", "trash_list", "trash_read", "trash_restore", "a
 
 
 class _ManageArguments(_Arguments):
+    recent_rounds: int | None = Field(
+        None, ge=1, le=3,
+        description="[dream_digest] 按需附最近 1–3 轮标记过的改动，含事项、篇目编号和撤回情况。已核实但未改动的篇目不计。",
+    )
     change: _ChangeContext | None = Field(
         None,
         description="[Dreaming 改动] 整理期间会改动本库记忆时附带，用于工作台按事项审查与撤回；日常管理省略。",

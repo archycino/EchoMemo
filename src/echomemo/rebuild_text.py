@@ -1,6 +1,5 @@
 """Recreate a role from its Markdown alone, without opening the previous database."""
 from dataclasses import replace
-import json
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory, mkdtemp
@@ -25,19 +24,10 @@ def inventory(db, index):
         FROM node_relations r JOIN nodes n ON n.node_id=r.src_id
         WHERE NOT EXISTS (SELECT 1 FROM nodes WHERE node_id=r.dst_id)
     """)]
-    # An unresolved or ambiguous body link has no node_relations row. Use the
-    # same resolver as daily indexing, including exact ID precedence.
-    inputs = db.execute("""
-        SELECT n.rel_path, l.wikilinks_json FROM node_link_inputs l JOIN nodes n USING(node_id)
-    """)
-    resolve = None
-    for path, raw in inputs:
-        if resolve is None:
-            resolve = index.wikilink_resolver(db.execute("SELECT node_id, rel_path, title FROM nodes"))
-        for link in json.loads(raw):
-            if resolve(link) is None:
-                issues.append(dict(rel_path=path, code="unresolved_wikilink",
-                                   detail=f"[[{link}]] 未找到唯一目标，请核对编号或相对路径。"))
+    for _, path, link, reason in index.unresolved_wikilinks(db):
+        problem = "对应多个目标" if reason == "ambiguous" else "找不到目标"
+        issues.append(dict(rel_path=path, code="unresolved_wikilink",
+                           detail=f"[[{link}]] {problem}，请核对编号或相对路径。"))
     for path in index.root.iterdir():
         if path.suffix.lower() == ".md" and not path.name.startswith(".") and not path.is_dir():
             issues.append(dict(rel_path=path.name, code="loose_markdown",

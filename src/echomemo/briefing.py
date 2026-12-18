@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .writer import Writer
 
 
-_RENDERER_VERSION = 18
+_RENDERER_VERSION = 20
 
 @dataclass(frozen=True, slots=True)
 class BriefingResult:
@@ -105,6 +105,8 @@ def _updated_recent(db: sqlite3.Connection, recent: list[_Node]) -> set[str]:
 class _Layout:
     def __init__(self, config: Config, nodes: dict[str, _Node], parents, children,
                  heat: dict[str, float], today: date, db: sqlite3.Connection):
+        from .tokenizer import normalize_text
+
         self.persona = config.persona
         self.today = today
         self.timezone = config.memory.timezone
@@ -160,9 +162,12 @@ class _Layout:
                 node.label if node.status == "active" else f"{node.label}（{STATUS_LABELS[node.status]}）"
                 for node in other
             ]
-        self.glossary = list(dict.fromkeys(
-            term for node in nodes.values() if node.status != "archived" for term in node.glossary
-        ))
+        glossary = {}
+        for node in nodes.values():
+            if node.status != "archived":
+                for term in node.glossary:
+                    glossary.setdefault(normalize_text(term), term)
+        self.glossary = list(glossary.values())
 
     def sections(self) -> dict[str, str]:
         """Contiguous slices of the payload, including separators."""

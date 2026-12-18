@@ -47,6 +47,12 @@ type Report = {
     virtual_topics: { id: string; child_ids: string[] }[];
     orphan_details: string[];
     dangling_relations: { src_id: string; dst_id: string; rel_type: string }[];
+    self_relations: { node_id: string; rel_type: string }[];
+    unresolved_wikilinks: {
+      node_id: string;
+      target: string;
+      reason: "ambiguous" | "missing";
+    }[];
     missing_note_refs: { node_id: string; path: string }[];
     index_issues: { rel_path: string; code: string; detail: string }[];
     evolution_branches: { id: string; latest_candidates: { id: string }[] }[];
@@ -117,6 +123,23 @@ function sections(r: Report): [string, Finding[]][] {
           (relations[n.rel_type as keyof typeof relations] || "关联") +
           "）。",
         fileDetails: n.dst_id,
+      })),
+    ],
+    [
+      "指向自身的关系",
+      a.self_relations.map((n) => ({
+        ids: [n.node_id],
+        hint: `“${relations[n.rel_type as keyof typeof relations] || n.rel_type}”指向本篇，请核对关系目标。`,
+      })),
+    ],
+    [
+      "未能定位的双链",
+      a.unresolved_wikilinks.map((n) => ({
+        ids: [n.node_id],
+        hint:
+          n.reason === "ambiguous"
+            ? `[[${n.target}]] 有多个同名目标，可改用记忆编号。`
+            : `找不到 [[${n.target}]]。请核对目标或外部笔记引用。`,
       })),
     ],
     [

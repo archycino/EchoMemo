@@ -469,7 +469,7 @@ export function UserGuide() {
                   「阅读」
                 </div>
                 <p>
-                  日常最常用的页面：按主题、时间或文件夹翻看和搜索记忆，新建或修改正文，在右侧调整常驻、生命周期、重要程度与主题归属；正文下方「记忆脉络」可顺着关系看前后经过。
+                  按主题、时间或文件夹翻看和搜索记忆。在编辑页单击关键词，点亮后每次唤醒都会展示。再点一次取消展示，仍可搜索。双击关键词可以改名。右侧可调整常驻、生命周期、重要程度与主题归属。顺着正文下方的「记忆脉络」能看到前后经过。
                 </p>
               </div>
               <div className="entryCard">
@@ -492,7 +492,8 @@ export function UserGuide() {
               <h2>唤醒与召回</h2>
             </div>
             <p className="guideIntro">
-              助手开场按规则读取简报，叫作<strong>唤醒</strong>。聊到具体事时再翻库查证，叫作<strong>召回</strong>。
+              助手开场按规则读取简报，叫作<strong>唤醒</strong>
+              。聊到具体事时再翻库查证，叫作<strong>召回</strong>。
             </p>
 
             <div className="stageGrid">
@@ -519,11 +520,12 @@ export function UserGuide() {
                   </span>
                   <span>
                     <i style={{ background: "var(--wake-glossary)" }} />
-                    词条
+                    唤醒关键词
                   </span>
                 </div>
                 <p>
-                  聊天软件加载规则后，助手应在首次回复前调用 memory_boot。近期记忆按事件日选取，补改旧日记不会让它变成今天发生的事。看到“已有更新”时，再读后续原文。
+                  聊天软件加载规则后，助手应在首次回复前调用
+                  memory_boot。近期记忆按事件日选取，补改旧日记不会让它变成今天发生的事。看到“已有更新”时，再读后续原文。
                 </p>
               </div>
 
@@ -565,7 +567,7 @@ export function UserGuide() {
                   </span>
                 </dt>
                 <dd>
-                  按字词匹配标题、关键词、摘要和正文，也能按完整词条找到对应记忆。检索在本机完成，可同时查本库和别人共享给你的记忆。
+                  按字词匹配标题、关键词、摘要和正文。关键词可填别名或常用说法。「唤醒时展示」不额外增加检索分数。检索在本机完成，可同时查本库和别人共享给你的记忆。
                 </dd>
               </div>
               <div className="guideCard">
@@ -643,7 +645,7 @@ export function UserGuide() {
               <div className="guideCard">
                 <dt>自主整理（Dreaming）</dt>
                 <dd>
-                  定期让助手回头核对近期新增和变动的记忆，补齐摘要与关键词、理顺主题归属和关系边、更新主题近况。顶部「待整理」显示还有多少条新改动尚未复核。
+                  让助手核对近期新增和变动的记忆，理顺关系、更新主题近况。顶部「待整理」统计尚未复核的篇目。接着上轮整理时，也可以让助手先看看上轮改了什么。
                   <div className="guidePrompt">
                     <span className="guidePromptLabel">试着对助手说</span>
                     <span>“帮我整理一下最近的新记忆”</span>
@@ -679,7 +681,7 @@ export function UserGuide() {
                   变更审查
                 </div>
                 <p>
-                  查看助手和自己最近写过、改过什么，支持逐行对比；觉得哪次整理不合适，可先预览影响再撤回单条或整轮。
+                  逐行对比助手和自己的改动。撤回前可预览单个事项或整轮。某篇后来又改过时会保留现文，同一主题下其他独立的修改仍可撤回。
                 </p>
               </div>
               <div className="entryCard">
@@ -689,7 +691,7 @@ export function UserGuide() {
                 </div>
                 <p>
                   自动给记忆库做体检，找出缺摘要或关键词、单篇过长（超 4,000
-                  tokens）、关系断链、未归类等需要留意的篇目。
+                  tokens）、关系指向自身、双链找不到目标或有同名歧义、未归类等需要留意的篇目。
                 </p>
               </div>
               <div className="entryCard">
@@ -727,7 +729,8 @@ export function UserGuide() {
               <div className="guideCard">
                 <dt>角色（独立记忆库）</dt>
                 <dd>
-                  首次部署时，工作台会接入数据目录里已有的库和随包示例。以后可以在设置中选择「新建角色」或「接入已有库」。顶栏切换只影响当前窗口，聊天始终使用该软件的 MCP 设置指定的角色。
+                  首次部署时，工作台会接入数据目录里已有的库和随包示例。以后可以在设置中选择「新建角色」或「接入已有库」。顶栏切换只影响当前窗口，聊天始终使用该软件的
+                  MCP 设置指定的角色。
                 </dd>
               </div>
               <div className="guideCard">
@@ -783,7 +786,8 @@ export function UserGuide() {
                   设置 → 软件更新
                 </div>
                 <p>
-                  Windows 发行包的默认后台启动时向 GitHub 检查一次正式版。看到红点可先读说明。保存各窗口的草稿，点「下载并重启」后再重连聊天软件。源码版不显示此项。
+                  Windows 发行包的默认后台启动时向 GitHub
+                  检查一次正式版。看到红点可先读说明。保存各窗口的草稿，点「下载并重启」后再重连聊天软件。源码版不显示此项。
                 </p>
               </div>
               <div className="entryCard">

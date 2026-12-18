@@ -163,7 +163,8 @@ def add_supplements(db: sqlite3.Connection, result: dict, entries: list[dict], a
     present = {entry["id"] for entry in entries}
     topics = [entry["id"] for entry in entries if entry["layer"] == "L_topic"]
     routes = EvolutionGraph.following(db, topics, "succeeds_topic").visible(allowed) if topics else None
-    overviews = result.get("topic_overviews", result.get("topics", ()))
+    # Read results only expose parent navigation on the wire, not their summaries.
+    overviews = result.get("topic_overviews", ())
     present.update(t["id"] for t in overviews if not t["is_virtual"])
     present.update(card["id"] for entry in entries for card in entry.get("related", ()) if "summary" in card)
     links: dict[str, list[dict]] = {}

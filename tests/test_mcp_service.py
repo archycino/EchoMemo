@@ -159,7 +159,7 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 for redundant in ("先查后断", "主动记录", "dream_digest", "上下文压缩", "说法冲突"):
                     assert redundant not in initialized.instructions
                 assert all(term in tools["memory_boot"].description for term in (
-                    "新会话首次回复前", "上下文压缩后调用一次", "未压缩前不重复", "常驻细则", "词条",
+                    "新会话首次回复前", "上下文压缩后调用一次", "未压缩前不重复", "常驻细则", "唤醒关键词",
                 ))
                 assert "未标 status 即为 active" in tools["memory_browse"].description
                 query_schema = tools["memory_recall"].input_schema["properties"]["queries"]
@@ -242,6 +242,11 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 assert tools["memory_browse"].annotations.read_only_hint
                 assert not directory.is_error and directory.structured_content is None
                 assert child["id"] in directory.content[0].text and "node_id" in directory.content[0].text
+                assert "importance" not in json.loads(directory.content[0].text)["catalog"][0]
+                metadata = await session.call_tool("memory_browse", {"include_meta": True})
+                card, = json.loads(metadata.content[0].text)["catalog"]
+                assert card["node_id"] == topic["id"] and card["pinned"] == "core"
+                assert card["folder"] == "00_Topics" and card["module_type"] == "general"
                 assert child["folder"] == "04_Games" and child["layer"] == "L_detail"
                 next_version = await call("memory_write", {'summary': "记录摘要", 'keywords': ["记录词"],
                     "mode": "create", "folder": "02_Notes", "title": "事后修订", "content": "另养一条演进线索。",
@@ -252,7 +257,8 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 assert body["body"] == "## 现场\n这里有已记住的轨迹。\n\n"
                 assert body["content_hash"] == child["content_hash"]
                 assert body["note_refs"] == [{"path": "测试资料.md", "exists": True}]
-                assert body["topics"][0]["id"] == topic["id"]
+                assert body["topics"] == [dict(id=topic["id"], title="我的测试抽屉", status="active")]
+                assert body["partial"] and body["expected_hash"] == child["content_hash"]
                 assert all(body[edge][0]["id"] == next_version["id"] for edge in
                            ("updated_by", "extended_by", "derived_from", "superseded_by"))
                 cause = await call("memory_read", {"node_id": topic["id"]})
@@ -279,9 +285,13 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 managed = await call("memory_manage", {"action": "list_modules"})
                 assert len(managed["modules"]) == 8 and "04_Games" in managed["folders"]
                 updated_topic = await call("memory_manage", {"action": "topic_group", "topic_ids": [topic["id"]],
+                                           "change": {"round_id": "round-one", "item_id": "group", "reason": "归到同组"},
                                            "group": "验收分组", "expected_hashes": {topic["id"]: topic["content_hash"]}})
                 assert updated_topic["ok"]
                 digest = await call("memory_manage", {"action": "dream_digest"})
+                assert "recent_rounds" not in digest
+                recent = await call("memory_manage", {"action": "dream_digest", "recent_rounds": 1})
+                assert recent["recent_rounds"][0]["items"][0]["node_ids"] == [topic["id"]]
                 assert child["id"] in {n["id"] for n in digest["pending"]}
                 from echomemo import dreaming
                 guide = digest["skill"]

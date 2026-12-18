@@ -31,12 +31,12 @@ from .writer import ARCHIVED_PIN_WARNING, WriteError
 
 _LOG = logging.getLogger(__name__)
 _ARCHIVED_PIN_REMINDER = (
-    f"归档不会自动取消常驻；若返回含 {ARCHIVED_PIN_WARNING}，请告知用户归档已成功但该篇仍按原档位留在唤醒简报中，"
+    f"归档不会自动取消常驻。若返回含 {ARCHIVED_PIN_WARNING}，请告知用户该篇已归档，仍会留在唤醒简报中，"
     "如需取消常驻须通过 memory_write 显式设 pinned=false。"
 )
 _DESCRIPTIONS = {
     "memory_boot": (
-        "新会话首次回复前或上下文压缩后调用一次（未压缩前不重复调用），唤醒当前固定角色的记忆简报（核心全文、常驻与活跃主题、常驻细则、近期记忆与词条）。\n"
+        "新会话首次回复前或上下文压缩后调用一次（未压缩前不重复调用），唤醒当前固定角色的记忆简报（核心全文、常驻与活跃主题、常驻细则、近期记忆与唤醒关键词）。\n"
         "- 若角色不符、身份无法确认或简报提示记忆暂不可用，停止读写并说明。\n"
         "- 默认读缓存；传 refresh=true 先核对磁盘改动再重建。"
     ),
@@ -44,10 +44,10 @@ _DESCRIPTIONS = {
         "按目录结构浏览记忆，适合了解全貌、缺少具体线索或查看某主题成员。默认同时包含本库与已授权共享来源。\n"
         "- 入口：空参 {} 列主题（含虚拟主题）；传 topics=[\"T01\"] 看主题成员；传 topics_only=false 展开全目录（含未归类明细）；可按目录、状态、日期或来源筛选。\n"
         "- 返回：实体项用 node_id，未标 status 即为 active。虚拟主题用 topic_id 且无实体，只能用于 topics=[...] 看成员，不可直接 memory_read。共享结果在 shared 中按来源分组并给出 owner。\n"
-        "- 翻页：某来源返回 next 时，按其中参数续页（共享续页须带 owner）。"
+        "- 整理时可传 include_meta=true 展开维护日、目录、重要度、常驻及主题属性。按返回的 next 续页（共享续页须带 owner）。"
     ),
     "memory_recall": (
-        '检索记忆，例如 {"queries":["北馆换班"]}。优先用名字、原话或短线索，简报里的完整词条也可直接查。缺少线索时用 memory_browse。\n'
+        '检索记忆，例如 {"queries":["北馆换班"]}。优先用名字、原话或短线索，简报里的唤醒关键词也可直接查。缺少线索时用 memory_browse。\n'
         "- 方式：默认 method=\"keyword\" 按词查本库与已授权共享（本来源本页仅放宽拆词命中时返回 match_mode=\"broad\"）。"
         "只记得大意或措辞不同时用 method=\"vector\" 按大意查本库，查询与语境提示会发送给已配置的接口。\n"
         "- 演进与追读：hits 提供 node_id、摘要、日期、正文片段（snippet/section_idx）与直接关联（related），主题命中标 topic=true。"
@@ -61,15 +61,16 @@ _DESCRIPTIONS = {
         "- 本库与共享：仅传 node_id 读本库；读共享命中或沿共享篇内链接跳转时，必须原样带上来源 owner。\n"
         "- 全文与按节：默认读全文；可按 section_idx（从 0 开始，可来自片段）或 section（标题）只读单节。返回 partial=true 时仅含单节，整篇替换前须先读全文。\n"
         "- 关系与成员：主动关系（如 updates、extends、caused_by）表示本篇指向目标，反向关系（如 updated_by、extended_by、causes）表示其他篇指向本篇；"
-        "supplements 提示跨跳最新更新与承接主题。读主题返回简化成员表 children，看成员摘要用 memory_browse(topics=[主题ID])。\n"
+        "supplements 提示跨跳最新更新与承接主题。topics 只列所属主题入口，虚拟主题不能精读。读主题返回简化成员表 children，看成员摘要用 memory_browse(topics=[主题ID])。\n"
         "- 校验：本库记忆返回覆盖整篇文件的 expected_hash（同 content_hash），供编辑或管理校验。"
     ),
     "memory_write": (
         "创建或修改本库单篇记忆（共享记忆只读）。写前先查重，保存后核对回执与 warnings。\n"
         "- 四种 mode：create 新建（必填 title、summary、keywords、content。folder 默认 03_Journal，建主题传 00_Topics）；append 同事件末尾追加；"
         "patch 替换正文中唯一匹配的 old_text；update 仅改元数据或传入 content 整篇替换正文。\n"
-        "- 编辑边界：编辑只传改动字段并带 expected_hash，遇 conflict 先重读；事件日未变时省略 date。"
-        "增删主题归属用 memory_manage(action=\"topic_retag\")。topics、keywords、glossary_terms、note_refs 直接传列表均为整表替换。\n"
+        "- 编辑边界：编辑只传改动字段并带 expected_hash，遇 conflict 先重读。unchanged=true 表示内容已符合请求，未写盘。事件日未变时省略 date。"
+        "增删主题归属用 memory_manage(action=\"topic_retag\")。topics、keywords、glossary_terms、note_refs 直接传列表均为整表替换。"
+        "glossary_terms 是唤醒时展示的关键词。改名或新增展示时同时传两栏，取消展示仍保留关键词。只删关键词可只传 keywords，同步撤下对应展示。\n"
         '- 增删关系用 add_relations / remove_relations，只传目标 ID，如 add_relations={"derives":["E09"]} 保留原有依据。'
         '直接传 derives=["E09"] 会整表替换为这一条，其他关系字段同理。\n'
         "- 独立事件与关系：新事件或事实变化请新建并连向旧篇——updates（变更事实/约定，正文写清何时、改了什么、什么沿用）、"
@@ -86,7 +87,7 @@ _DESCRIPTIONS = {
         "- 可逆回收站（不支持彻底删除）：trash 移入（移出主题前须先解除成员挂载）；trash_list 搜索；trash_read 读原件；"
         "trash_restore 还原（原主题在回收站时须先恢复主题）。分页返回 next_offset 时传给 offset 续页。\n"
         "- 记忆整理（Dreaming）：先调用 dream_digest 获取当前权威指南（skill.text / skill.version）与待复核清单并按其执行；"
-        "只读回顾不改库、不登记。实际整理的改动附带 change，完成时用 dream_finish 提交 guide_version=skill.version 和 processed（本库 ID 到最终 content_hash 的映射）。\n"
+        "接续时可传 recent_rounds=1 查看上轮改动。只读回顾不改库、不登记。实际整理的改动附带 change，完成时用 dream_finish 提交 guide_version=skill.version 和 processed（本库 ID 到最终 content_hash 的映射）。\n"
         f"- 约束与拦截：若触发 share_review_required，说明会扩大共享范围且未提交，留由用户在工作台确认。{_ARCHIVED_PIN_REMINDER}"
     ),
 }
@@ -199,10 +200,7 @@ def create_mcp_server(dispatcher: MCPDispatcher) -> Server:
                         entry.pop(key, None)
             return _tool_result(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
         if params.name == "memory_read":
-            result["node_id"] = result["id"]
-            result["partial"] = "selected_section_idx" in result
-            if not result.get("owner"):
-                result["expected_hash"] = result["content_hash"]
+            result = compact_read(result)
         return _tool_result(result)
 
     config = dispatcher.config
@@ -214,6 +212,22 @@ def create_mcp_server(dispatcher: MCPDispatcher) -> Server:
     )
     return Server("echomemo", version=package_version(), instructions=instructions,
                   on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+def compact_read(document: dict) -> dict:
+    """Keep parent navigation on the wire. The workbench still receives full topic cards."""
+    topics = []
+    for parent in document["topics"]:
+        card = {key: parent[key] for key in ("id", "owner") if key in parent}
+        if parent["is_virtual"]:
+            card["is_virtual"] = True
+        else:
+            card.update(title=parent["title"], status=parent["status"])
+        topics.append(card)
+    result = dict(document, node_id=document["id"], partial="selected_section_idx" in document, topics=topics)
+    if not document.get("owner"):
+        result["expected_hash"] = document["content_hash"]
+    return result
 
 
 def compact_recall(page: dict) -> dict:

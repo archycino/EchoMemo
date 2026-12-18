@@ -17,6 +17,12 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import {
+  keywordTags,
+  keywordValues,
+  type KeywordValues,
+  type KeywordTag,
+} from "./data";
 import "./panelUI.css";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
@@ -62,6 +68,184 @@ export function PanelToasts({ children }: { children: ReactNode }) {
         </div>
       )}
     </ToastContext.Provider>
+  );
+}
+
+const separators = /[,，、\r\n]+/;
+type Entry = { tags: KeywordTag[]; text: string; index?: number };
+
+export function KeywordField({
+  value,
+  change,
+}: {
+  value: KeywordValues;
+  change: (next: KeywordValues) => void;
+}) {
+  const [entry, setEntry] = useState<Entry>();
+  const input = useId(),
+    hint = useId();
+  const composing = useRef(false);
+  const tags = entry?.tags ?? keywordTags(value);
+  function apply(items: KeywordTag[]) {
+    change(keywordValues(items));
+    setEntry(undefined);
+  }
+
+  // Project the unfinished edit into the parent draft on every change. Save,
+  // Ctrl+S and navigation all see the same data even before the input blurs.
+  function type(text: string, split = true) {
+    if (entry?.index !== undefined) {
+      const index = entry.index;
+      change(
+        keywordValues(
+          tags.map((tag, i) =>
+            i === index && text.trim() ? { ...tag, text } : tag,
+          ),
+        ),
+      );
+      setEntry({ tags, index, text });
+      return;
+    }
+    const pieces = split ? text.split(separators) : [text];
+    const tail = pieces.pop()!;
+    const complete = pieces.length
+      ? keywordTags(
+          keywordValues([
+            ...tags,
+            ...pieces.map((word) => ({ text: word, wake: false })),
+          ]),
+        )
+      : tags;
+    change(keywordValues([...complete, { text: tail, wake: false }]));
+    setEntry(tail ? { tags: complete, text: tail } : undefined);
+  }
+  const handlers = {
+    onBlur: () => {
+      composing.current = false;
+      setEntry(undefined);
+    },
+    onCompositionStart: () => {
+      composing.current = true;
+    },
+    onCompositionEnd: (event: React.CompositionEvent<HTMLInputElement>) => {
+      composing.current = false;
+      type(event.currentTarget.value);
+    },
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      type(event.currentTarget.value, !composing.current),
+    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (composing.current || event.nativeEvent.isComposing) return;
+      if (event.key === "Enter" || (entry && event.key === "Escape")) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") apply(tags);
+        else setEntry(undefined);
+      }
+    },
+  };
+  return (
+    <div className="wordField">
+      <label htmlFor={input}>关键词</label>
+      <div>
+        <div className="wordTray">
+          {tags.map((tag, i) => (
+            <span key={i} className={"wordTag" + (tag.wake ? " selected" : "")}>
+              {entry?.index === i ? (
+                <input
+                  {...handlers}
+                  className="wordRename"
+                  autoFocus
+                  aria-label={"重命名 " + tag.text}
+                  value={entry.text}
+                  onFocus={(e) => e.currentTarget.select()}
+                  size={Math.max(5, Math.min(26, entry.text.length * 2))}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="wordName"
+                  aria-pressed={tag.wake}
+                  aria-label={"唤醒时展示 " + tag.text}
+                  aria-keyshortcuts="F2"
+                  title={
+                    tag.text +
+                    (tag.wake ? " · 取消唤醒时展示" : " · 唤醒时展示") +
+                    " · 双击或按 F2 改名"
+                  }
+                  onClick={() =>
+                    apply(
+                      keywordTags(value).map((item) =>
+                        item.text === tag.text
+                          ? { ...item, wake: !item.wake }
+                          : item,
+                      ),
+                    )
+                  }
+                  onDoubleClick={() =>
+                    setEntry({
+                      tags: keywordTags(value),
+                      index: i,
+                      text: tag.text,
+                    })
+                  }
+                  onKeyDown={(event) => {
+                    if (event.key === "F2") {
+                      event.preventDefault();
+                      setEntry({
+                        tags: keywordTags(value),
+                        index: i,
+                        text: tag.text,
+                      });
+                    }
+                  }}
+                >
+                  {tag.text}
+                </button>
+              )}
+              <button
+                type="button"
+                title="移除关键词"
+                aria-label={"移除关键词 " + tag.text}
+                onClick={() =>
+                  apply(
+                    keywordTags(value).filter((item) => item.text !== tag.text),
+                  )
+                }
+              >
+                <X aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+          <input
+            {...handlers}
+            id={input}
+            aria-label="关键词"
+            aria-describedby={hint}
+            placeholder="添加关键词"
+            className="wordAdd"
+            autoComplete="off"
+            required={!value.keywords.length}
+            value={entry?.index === undefined ? (entry?.text ?? "") : ""}
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text");
+              if (!separators.test(pasted)) return;
+              event.preventDefault();
+              const { value, selectionStart, selectionEnd } =
+                event.currentTarget;
+              type(
+                value.slice(0, selectionStart ?? value.length) +
+                  pasted +
+                  value.slice(selectionEnd ?? value.length) +
+                  ",",
+              );
+            }}
+          />
+        </div>
+        <small id={hint}>
+          回车或逗号添加，单击点亮或关闭「唤醒时展示」，双击改名
+        </small>
+      </div>
+    </div>
   );
 }
 

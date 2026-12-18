@@ -106,7 +106,7 @@ class PersonaConfig:
     overview_intro: str = "需要核对具体内容时，可以检索或按标识精读。"
     folded_topics_prefix: str = "其他主题"
     recent_heading: str = "近期记忆"
-    glossary_heading: str = "词条"
+    glossary_heading: str = "唤醒关键词"
     pinned_details_heading: str = "常驻细则与备忘"
 
     @property

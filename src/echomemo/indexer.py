@@ -15,7 +15,7 @@ import sqlite3
 from .config import Config, is_valid_memory_path
 from .errors import IndexErrorState
 from .identity import parse_signature
-from .markdown import MarkdownError, MemoryDocument, parse_markdown
+from .markdown import MarkdownError, MemoryDocument, normalize_note_ref, parse_markdown
 from .models import activity_date, estimate_tokens
 from .modules import ModuleRegistry
 from .relations import RELATION_FIELDS, WRITTEN_RELATIONS
@@ -311,8 +311,8 @@ class SnapshotIndex:
                  if (destination := resolve(link)) is not None)
         connection.executemany("INSERT OR IGNORE INTO node_relations VALUES (?, ?, ?)", links)
 
-    def wikilink_resolver(self, documents):
-        """Resolve against the supplied index or proposed set of ID, path and title names."""
+    def _wikilink_candidates(self, documents):
+        """Exact IDs win. Keep name collisions visible to the library check."""
         targets: dict[str, set[str]] = {}
         node_ids = set()
         for node_id, relative, title in documents:
@@ -324,13 +324,38 @@ class SnapshotIndex:
                 names.extend([full_path.as_posix(), full_path.with_suffix("").as_posix()])
             for name in names:
                 targets.setdefault(normalize_text(name), set()).add(node_id)
-        def resolve(link):
+
+        def candidates(link):
             if link in node_ids:
-                return link
-            matches = targets.get(normalize_text(link.replace("\\", "/")), ())
+                return (link,)
+            return targets.get(normalize_text(link.replace("\\", "/")), ())
+        return candidates
+
+    def wikilink_resolver(self, documents):
+        """Resolve against the supplied index or proposed set of ID, path and title names."""
+        candidates = self._wikilink_candidates(documents)
+
+        def resolve(link):
+            matches = candidates(link)
             return next(iter(matches)) if len(matches) == 1 else None
 
         return resolve
+
+    def unresolved_wikilinks(self, db):
+        """Use the same names for daily checks and imports. External notes have their own check."""
+        candidates = None
+        for source, path, raw in db.execute("""
+            SELECT node_id,rel_path,wikilinks_json FROM node_link_inputs JOIN nodes USING(node_id) ORDER BY node_id
+        """):
+            if candidates is None:
+                candidates = self._wikilink_candidates(db.execute("SELECT node_id,rel_path,title FROM nodes"))
+                external = {(node, normalize_text(ref)) for node, ref in db.execute(
+                    "SELECT node_id,vault_rel_path FROM vault_refs")}
+            for link in json.loads(raw):
+                matches = candidates(link)
+                if len(matches) == 1 or (source, normalize_text(normalize_note_ref(link))) in external:
+                    continue
+                yield source, path, link, "ambiguous" if matches else "missing"
 
     def wikilink_targets(self, connection, document):
         # Resolve names against the original index, even when reading a shared view.

@@ -162,9 +162,11 @@ def test_long_core_keeps_all_selected_content(writer):
 
 
 def test_pinned_details_prioritize_importance_then_activity_and_id(writer):
-    for key, importance, age in (("memo", 3, 0), ("a_old", 5, 2), ("z_new", 5, 1), ("y_new", 5, 1)):
-        writer.today = lambda age=age: (NOW - timedelta(days=age)).date()
-        add(writer, key, pinned="pinned", importance=importance, date="2026-11-01")
+    add(writer, "memo", pinned="pinned", importance=3, date="2026-12-04")
+    add(writer, "a_old", pinned="pinned", importance=5, date="2026-11-01")
+    writer.today = lambda: (NOW - timedelta(days=1)).date()
+    for key in ("z_new", "y_new"):
+        add(writer, key, pinned="pinned", importance=5, date="2026-12-03")
     topics = Briefing(writer, now=lambda: NOW).preview()["topics"]
     assert [line.split("[")[1].split("]")[0] for line in topics.splitlines() if line.startswith("- ")] == [
         "y_new", "z_new", "a_old", "memo",

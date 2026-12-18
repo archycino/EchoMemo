@@ -1,5 +1,5 @@
 import { memo, useState, useEffect } from "react";
-import { Disclosure, Modal, PanelState } from "./PanelUI";
+import { Disclosure, KeywordField, Modal, PanelState } from "./PanelUI";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import {
@@ -16,6 +16,7 @@ import {
 import {
   api,
   binding,
+  keywordTags,
   type Role,
   states,
   pins,
@@ -118,6 +119,7 @@ type Reading = Pick<
   | "date"
   | "group"
   | "keywords"
+  | "glossary_terms"
   | "evolution"
 > &
   Partial<
@@ -258,6 +260,7 @@ export function Reader({
   open: (id: string) => void;
 }) {
   const topic = d.layer === "L_topic";
+  const tags = keywordTags(d);
   const wiki = { targets: d.wiki_targets, notes: d.note_refs, open };
   const ids = new Set(
     view?.links.filter((pair) => pair[1] === d.id).map((pair) => pair[0]),
@@ -287,10 +290,17 @@ export function Reader({
             <Body text={d.summary} wiki={wiki} />
           </div>
         )}
-        {d.keywords.length > 0 && (
+        {tags.length > 0 && (
           <div className="keyTerms" aria-label="关键词">
-            {d.keywords.map((k, i) => (
-              <span key={i}>#{k}</span>
+            {tags.map(({ text, wake }) => (
+              <span
+                key={text}
+                className={wake ? "wakeWord" : undefined}
+                title={wake ? "唤醒时展示" : undefined}
+                aria-label={wake ? text + "，唤醒时展示" : undefined}
+              >
+                #{text}
+              </span>
             ))}
           </div>
         )}
@@ -350,18 +360,7 @@ export function EditorialFields({
           onChange={(e) => change({ summary: e.target.value })}
         />
       </label>
-      <label>
-        <span>关键词</span>
-        <input
-          required
-          aria-label="关键词"
-          placeholder="用中文逗号、英文逗号或顿号分隔"
-          value={d.keywords.join("，")}
-          onChange={(e) =>
-            change({ keywords: e.target.value.split(/[,，、]/) })
-          }
-        />
-      </label>
+      <KeywordField value={d} change={change} />
     </fieldset>
   );
 }

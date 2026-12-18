@@ -18,9 +18,13 @@ def estimate_tokens(text: str) -> int:
 def activity_date(
     anchor_date: str, updated_date: str, mtime_ns: int, *, today: date, timezone: ZoneInfo,
 ) -> date:
-    """Use recorded dates that have arrived, falling back to the file's local day."""
+    """Prefer the event end date (anchor_date), then the maintenance date (updated_date).
+
+    Only use dates up to today. If neither qualifies, use the file's modification
+    date in the role's time zone, capped at today.
+    """
     today_iso = today.isoformat()
-    recorded = max((day for day in (anchor_date, updated_date) if day and day <= today_iso), default="")
+    recorded = next((day for day in (anchor_date, updated_date) if day and day <= today_iso), "")
     if recorded:
         return date.fromisoformat(recorded)
     seconds = mtime_ns // 1_000_000_000

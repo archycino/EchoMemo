@@ -20,7 +20,7 @@ const factors: Record<string, string> = {
 };
 const parts: Record<string, string> = {
   query: "查询",
-  exact: "标题、关键词或词条精确匹配",
+  exact: "标题或关键词精确匹配",
   file: "当前文件",
   context: "上下文",
 };

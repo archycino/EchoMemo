@@ -451,17 +451,22 @@ test("offline workbench, role isolation, external edits and desktop split view",
     await btn("编辑").click();
     await page.getByLabel("摘要", { exact: true }).fill("观察浅滩上的白鹭");
     const keywords = page.getByLabel("关键词", { exact: true });
-    await expect(keywords).toHaveAttribute(
-      "placeholder",
-      /中文逗号、英文逗号或顿号/,
-    );
+    await expect(keywords).toHaveAttribute("placeholder", "添加关键词");
+    await page
+      .getByRole("button", { name: "移除关键词 浅滩", exact: true })
+      .click();
     await keywords.fill("白鹭,退潮，海岸、浅滩");
     const summaryBox = await page
       .getByLabel("摘要", { exact: true })
       .boundingBox();
-    const keywordBox = await page
-      .getByLabel("关键词", { exact: true })
-      .boundingBox();
+    await keywords.press("Enter");
+    await expect(page.locator(".wordName")).toContainText([
+      "白鹭",
+      "退潮",
+      "海岸",
+      "浅滩",
+    ]);
+    const keywordBox = await page.locator(".wordTray").boundingBox();
     expect([summaryBox.x, summaryBox.width]).toEqual([
       keywordBox.x,
       keywordBox.width,
@@ -609,6 +614,8 @@ test("offline workbench, role isolation, external edits and desktop split view",
       await expect(guide.locator(".guideDocument article h1")).toBeVisible();
       await expect(preview).not.toBeVisible();
       await expect(preview).toContainText("## 二、一轮整理怎么走");
+      await expect(preview).toContainText("recent_rounds=1");
+      await expect(preview).toContainText("include_meta=true");
       const original = await preview.textContent();
       await page.screenshot({ path: info.outputPath("dream-guide.png") });
       await btn("编辑").click();
@@ -1489,8 +1496,10 @@ test("create a role and review both directions of a read-only share", async ({
           "layer: L_detail",
           "title: " + title,
           "topics: [field]",
+          ...(id === "birds" ? ["extends: [birds]"] : []),
           "---",
           title,
+          ...(id === "birds" ? ["另见 [[未找到的潮汐表]]。"] : []),
           "",
         ].join("\n"),
       );
@@ -1579,6 +1588,15 @@ test("create a role and review both directions of a read-only share", async ({
     await btn("异常").click();
     await expect(page.getByText("缺少必填内容")).toBeVisible();
     await expect(page.locator(".findings").first()).toContainText("北站交接");
+    const self = page
+      .locator(".findings")
+      .filter({ hasText: "指向自身的关系" });
+    await expect(self).toContainText("晨间海鸟记录");
+    const links = page
+      .locator(".findings")
+      .filter({ hasText: "未能定位的双链" });
+    await links.locator("summary").click();
+    await expect(links.getByText(/找不到.*未找到的潮汐表/)).toBeVisible();
     await page.setViewportSize({ width: 840, height: 760 });
     await expect(btn("整理")).toHaveCSS("white-space", "nowrap");
     expect(

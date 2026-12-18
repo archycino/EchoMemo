@@ -3,7 +3,7 @@ import pytest
 
 from echomemo.config import load_config
 from echomemo.errors import WriteError
-from echomemo.mcp_server import compact_recall
+from echomemo.mcp_server import compact_read, compact_recall
 from echomemo.modules import load_modules
 from echomemo.service import EchoMemoService
 from echomemo.shared_projection import SharedProjection, restrict
@@ -98,6 +98,14 @@ def test_virtual_topic_with_detail_id_keeps_mounts_and_shared_scope(tmp_path, ro
         assert [(row["id"], row["is_virtual"]) for row in read["topics"]] == [
             ("z-real", False), ("same", True), ("a-real", False),
         ]
+        wire = compact_read(read)
+        assert wire["topics"] == [
+            dict(id="z-real", title="compass z-real", status="active"),
+            dict(id="same", is_virtual=True),
+            dict(id="a-real", title="compass a-real", status="active"),
+        ]
+        assert wire["expected_hash"] == read["content_hash"] and not wire["partial"]
+        assert "snapshot" in read["topics"][0]  # workbench keeps its own view
         assert dict(id="same", child_ids=["member"]) in service.manager.audit()["virtual_topics"]
         page = compact_recall(service.memory_recall(queries=["compass"], folder="02_Notes", scope="self"))
         assert {row["node_id"] for row in page["hits"]} == {"same", "member"}

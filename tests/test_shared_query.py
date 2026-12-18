@@ -77,6 +77,12 @@ def test_catalog_pages_follow_visibility_without_recording_opens(libraries):
     details = browse(topics=["atlas"])["shared"][0]
     assert [(r["id"], r["summary"]) for r in details["catalog"]] == [("same", "记录摘要")]
     assert "HiddenCompass" not in json.dumps(browse())
+    meta = browse(include_meta=True, topics_only=False, top_k=1)["shared"][0]
+    assert meta["next"]["include_meta"] is True
+    tail = browse(**meta["next"])["shared"][0]
+    assert tail["catalog"][0]["folder"] == "02_Notes"
+    assert tail["catalog"][0]["owner"] == meta["owner"]
+    assert "HiddenCompass" not in json.dumps([meta, tail])
     with pytest.raises(WriteError):
         browse(top_k=0)
     assert (activity(a), activity(b)) == before
@@ -121,13 +127,16 @@ def test_independent_identity_usage_and_nontransitive_read(libraries):
     hit, = group["hits"]
     assert hit["id"] == "same" and hit["owner_name"] == "alpha" and not hit["writable"]
     assert ref(group["topic_overviews"][0]) == ref(hit)
-    from echomemo.mcp_server import compact_recall
+    from echomemo.mcp_server import compact_read, compact_recall
     assert ref(compact_recall(result)["shared"][0]["topic_overviews"][0]) == ref(hit)
     assert "SECRET" not in json.dumps(result)
     assert "stayed home" in b.invoke("memory_read", {"node_id": "same"})["body"]
     remote = b.invoke("memory_read", dict(node_id="same", section="Field", **ref(hit)))
     assert "at sea" in remote["body"] and ref(remote) == ref(hit)
     assert ref(remote["topics"][0]) == ref(hit)
+    wire = compact_read(remote)
+    assert wire["topics"] == [dict(id="atlas", title="Atlas", status="active", **ref(hit))]
+    assert wire["partial"] and "expected_hash" not in wire and "at sea" in wire["body"]
     assert "at sea" not in json.dumps(search(c))
     with pytest.raises(WriteError):
         c.memory_read("same", **ref(hit))

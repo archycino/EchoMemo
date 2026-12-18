@@ -26,7 +26,7 @@ Windows 版首次绑定个人角色时会安装独立的示例库。在工作台
 - **三类常驻档位（`pinned`）**：`core`（3 篇核心主题 + 1 篇明细铁律）、`pinned`（4 篇人物与进程主题 + 3 篇常驻细则）、`false`（动态热度展开主题、折叠名录主题、近期窗口明细与按需检索明细）。
 - **五档重要度（1–5）** 与 **一对一 / 一对多主题挂载**。
 - **五种明确标注的关系和一种正文链接**：`updates`（含三版行囊之间的两次更新与多条局部更新）、`extends`、`derives`、`caused_by`、`succeeds_topic`（主题退役承接）、以及正文 `[[node_id|标题]]` 内部双链。
-- **扩展能力**：日期区间（`YYYY-MM-DD..YYYY-MM-DD`）、词条绑定（`glossary_terms`）、外部笔记引用（`note_refs` 与正文 `Obsidian：[[...]]`）。
+- **扩展能力**：日期区间（`YYYY-MM-DD..YYYY-MM-DD`）、唤醒关键词（`glossary_terms`，取自 `keywords`）、外部笔记引用（`note_refs` 与正文 `Obsidian：[[...]]`）。
 
 ## 导入方式
 
