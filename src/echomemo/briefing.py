@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .writer import Writer
 
 
-_RENDERER_VERSION = 20
+_RENDERER_VERSION = 21
 
 @dataclass(frozen=True, slots=True)
 class BriefingResult:
@@ -48,7 +48,6 @@ class _Node:
     raw_date: str
     activity: date
     recent_day: date | None
-    glossary: tuple[str, ...]
     body: str
     module_type: str
 
@@ -105,8 +104,6 @@ def _updated_recent(db: sqlite3.Connection, recent: list[_Node]) -> set[str]:
 class _Layout:
     def __init__(self, config: Config, nodes: dict[str, _Node], parents, children,
                  heat: dict[str, float], today: date, db: sqlite3.Connection):
-        from .tokenizer import normalize_text
-
         self.persona = config.persona
         self.today = today
         self.timezone = config.memory.timezone
@@ -162,12 +159,6 @@ class _Layout:
                 node.label if node.status == "active" else f"{node.label}（{STATUS_LABELS[node.status]}）"
                 for node in other
             ]
-        glossary = {}
-        for node in nodes.values():
-            if node.status != "archived":
-                for term in node.glossary:
-                    glossary.setdefault(normalize_text(term), term)
-        self.glossary = list(glossary.values())
 
     def sections(self) -> dict[str, str]:
         """Contiguous slices of the payload, including separators."""
@@ -200,8 +191,6 @@ class _Layout:
             parts["topics"] = "\n\n".join(chunks)
         if self.recent:
             parts["recent"] = "\n".join((f"## {self.persona.recent_heading}", *self.recent))
-        if self.glossary:
-            parts["glossary"] = f"## {self.persona.glossary_heading}\n" + " · ".join(self.glossary)
         last = next(reversed(parts))
         return {k: v + (f"\n</{tag}>" if k == last else "\n\n") for k, v in parts.items()}
 
@@ -211,7 +200,7 @@ class _Layout:
             "core": len(self.core), "core_navigation": sum(map(len, self.navigation.values())),
             "pinned_topics": len(self.pinned_topics), "dynamic_topics": len(self.dynamic),
             "pinned_details": len(self.pinned_details), "folded_topics": len(self.folded),
-            "recent": len(self.recent), "glossary": len(self.glossary),
+            "recent": len(self.recent),
         })
 
 
@@ -318,7 +307,7 @@ class Briefing:
         nodes = {}
         for row in db.execute("""
             SELECT node_id, layer, topic_group, status, pinned, title, summary, snapshot, importance, raw_date,
-                   anchor_date, updated_date, mtime_ns, glossary_json,
+                   anchor_date, updated_date, mtime_ns,
                    CASE WHEN pinned='core' THEN body_markdown ELSE '' END, module_type
             FROM nodes ORDER BY node_id
         """):
@@ -326,7 +315,7 @@ class Briefing:
             # Never use filesystem timestamps as evidence that an event happened on a given day.
             recorded = row[10] or row[11]
             recent_day = date.fromisoformat(recorded) if recorded else None
-            nodes[row[0]] = _Node(*row[:10], day, recent_day, tuple(json.loads(row[13])), row[14], row[15])
+            nodes[row[0]] = _Node(*row[:10], day, recent_day, row[13], row[14])
         parents, children = load_topic_links(db)
         heat = compute_heat(db, self.modules, now, today, nodes, children, {i: n.activity for i, n in nodes.items()})
         return _Layout(self.config, nodes, parents, children, heat, today, db)

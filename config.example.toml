@@ -35,7 +35,6 @@ wrapper_tag = "inner_memory"
 # pinned_details_heading = "常驻细则与备忘"
 # folded_topics_prefix = "其他主题"
 # recent_heading = "近期记忆"
-# glossary_heading = "唤醒关键词"
 
 [server]
 host = "127.0.0.1"

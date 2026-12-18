@@ -34,7 +34,6 @@ class Create(Target):
     title: str
     summary: str
     keywords: list[str]
-    glossary_terms: list[str] = Field(default_factory=list)
     content: str
     node_id: str | None = None
     date: str | None = None
@@ -76,28 +75,28 @@ def search(service, query):
     # treating JSON delimiters or escaping as part of a name.
     needles = [normalize_text(term) for term in terms]
 
-    def matches(glossary, keywords, *fields):
+    def matches(keywords, *fields):
         text = "\n".join(fields).casefold()
-        names = normalize_text("\n".join((*json.loads(keywords), *json.loads(glossary))))
+        names = normalize_text("\n".join(json.loads(keywords)))
         return all(term in text or needle in names for term, needle in zip(terms, needles))
 
     with service.writer.read_snapshot() as db:
         db.create_function("fold", 1, str.casefold, deterministic=True)
-        db.create_function("matches", 7, matches, deterministic=True)
+        db.create_function("matches", 6, matches, deterministic=True)
         rows = db.execute("""
             WITH page AS MATERIALIZED (
               SELECT node_id FROM nodes
-              WHERE matches(glossary_json,keywords_json,title,node_id,rel_path,summary,body_markdown)
+              WHERE matches(keywords_json,title,node_id,rel_path,summary,body_markdown)
               ORDER BY (fold(node_id)=?) DESC, (instr(fold(title),?)>0) DESC, anchor_date DESC, node_id
               LIMIT 41 OFFSET ?
             )
-            SELECT node_id, coalesce(nullif(summary,''),title), body_markdown, glossary_json
+            SELECT node_id, coalesce(nullif(summary,''),title), body_markdown, keywords_json
             FROM page JOIN nodes USING(node_id)
             ORDER BY (fold(node_id)=?) DESC, (instr(fold(title),?)>0) DESC, anchor_date DESC, node_id
         """, (query.text.strip().casefold(), terms[0], query.offset,
               query.text.strip().casefold(), terms[0])).fetchall()
     hits = []
-    for node, summary, body, glossary in rows[:40]:
+    for node, summary, body, keywords in rows[:40]:
         text = " ".join(body.split())
         folded = text.casefold()
         pos = next((folded.index(t) for t in terms if t in folded), -1)
@@ -105,8 +104,8 @@ def search(service, query):
         if pos >= 0:
             excerpt = ("…" if start else "") + text[start:start+86]
         else:
-            name = next((name for name in json.loads(glossary) if any(t in normalize_text(name) for t in needles)), "")
-            excerpt = ("唤醒关键词 · " + name if name else summary)[:86]
+            name = next((name for name in json.loads(keywords) if any(t in normalize_text(name) for t in needles)), "")
+            excerpt = ("关键词 · " + name if name else summary)[:86]
         hits.append(dict(id=node, excerpt=excerpt))
     return dict(hits=hits, more=len(rows) > 40)
 
@@ -126,8 +125,6 @@ def check(request, rows, shares, hashes):
 def create(service, request):
     topic = request.layer == "L_topic"
     meta = dict(title=request.title, layer=request.layer, summary=request.summary.strip(), keywords=request.keywords)
-    if request.glossary_terms:
-        meta["glossary_terms"] = request.glossary_terms
     if request.date:
         meta["date"] = request.date
     if topic:

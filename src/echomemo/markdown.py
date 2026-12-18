@@ -14,6 +14,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.constructor import RoundTripConstructor
 from ruamel.yaml.error import YAMLError
 
+from . import upgrade_v8
 from .config import FolderPolicy, default_folder_policy, folder_layer, is_valid_memory_path
 from .models import MarkdownError, MemoryDocument, PinMode, Section
 from .modules import LIFECYCLE_STATUSES, ModuleRegistry
@@ -107,6 +108,7 @@ def _load_metadata(raw: bytes) -> Mapping:
         return {}
     if not isinstance(metadata, Mapping):
         raise MarkdownError("Frontmatter must be a YAML mapping", code="invalid_frontmatter")
+    upgrade_v8.read_header(metadata)
     return metadata
 
 
@@ -458,7 +460,6 @@ def parse_markdown(
         topics=() if topic else _strings(metadata.get("topics")),
         keywords=keywords,
         missing_fields=tuple(key for key,value in required.items() if not value),
-        glossary_terms=_strings(metadata.get("glossary_terms")),
         note_refs=note_refs,
         updates=_strings(metadata.get("updates")),
         extends=_strings(metadata.get("extends")),

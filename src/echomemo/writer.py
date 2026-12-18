@@ -30,7 +30,7 @@ from .share_changes import NEWLY_READABLE, sharing_effects
 from .tokenizer import normalize_text
 
 
-LIST_FIELDS = {"topics", "keywords", "glossary_terms", "note_refs"} | WRITTEN_RELATIONS
+LIST_FIELDS = {"topics", "keywords", "note_refs"} | WRITTEN_RELATIONS
 META_FIELDS = LIST_FIELDS | {"title", "layer", "group", "module_type", "status", "pinned", "summary", "importance", "date"}
 ARCHIVED_PIN_WARNING = "archived_still_pinned"
 _MAX_NODE_ID_LENGTH = 128
@@ -82,50 +82,6 @@ def _metadata(updates: Mapping[str, object]) -> dict:
     return values
 
 
-def _keyword_names(values):
-    """Index spellings by the same identity used for exact lookup and briefing."""
-    names = {}
-    for value in values:
-        if key := normalize_text(value):
-            names.setdefault(key, value.strip())
-    return names
-
-
-def _normalize_keywords(metadata: dict, previous: MemoryDocument | None = None) -> dict:
-    """Synchronize an explicit edit without migrating untouched imported headers."""
-    edit_words = "keywords" in metadata
-    edit_wake = "glossary_terms" in metadata
-    if not (edit_words or edit_wake):
-        return metadata
-
-    old_words = previous.keywords if previous else ()
-    old_wake = previous.glossary_terms if previous else ()
-    words = _keyword_names(metadata.get("keywords", old_words))
-    wake = _keyword_names(metadata.get("glossary_terms", old_wake))
-    result = metadata.copy()
-    if edit_wake:
-        if not edit_words and previous:
-            # Turning off a legacy wake-only name must leave it searchable.
-            for key, name in _keyword_names(old_wake).items():
-                words.setdefault(key, name)
-        if words or (previous and not edit_words):
-            # Do not fill a missing required create field or an explicitly empty list.
-            for key, name in wake.items():
-                words.setdefault(key, name)
-    elif old_wake:
-        original = _keyword_names(old_words)
-        wake = {key: name for key, name in wake.items() if key in words or key not in original}
-
-    if edit_words or list(words.values()) != list(old_words):
-        result["keywords"] = list(words.values())
-    selected = [words.get(key, name) for key, name in wake.items()]
-    if tuple(selected) != old_wake:
-        result["glossary_terms"] = selected
-    else:
-        result.pop("glossary_terms", None)
-    return result
-
-
 def _relation_targets(changes) -> dict[str, list[str]]:
     if changes is None:
         return {}
@@ -162,6 +118,13 @@ def _candidate_name(title: str) -> str:
 
 
 def _layout_metadata(layer: Layer, metadata: dict, warnings: tuple[str, ...] = ()) -> dict:
+    # Normalize only the values going to disk. Creation receipts identify the original request.
+    if "keywords" in metadata:
+        names = {}
+        for word in metadata["keywords"]:
+            if key := normalize_text(word):
+                names.setdefault(key, word.strip())
+        metadata = {**metadata, "keywords": list(names.values())}
     if metadata.get("layer", layer) != layer:
         raise WriteError("layer_folder_mismatch", "The requested layer does not match the containing folder")
     if layer == "L_topic":
@@ -436,7 +399,6 @@ class Writer:
         if request_id and (failed := self.store.failed_request(request_id)):
             raise WriteError("conflict", "这次新建已记录冲突。请先核对原文和变更历史，避免重复新建。",
                              request_id=request_id, **failed)
-        meta = _normalize_keywords(meta)
         today = self.today().isoformat()
         date_value = meta.get("date", today)
         anchor = parse_date_range(date_value)[1] if layer == "L_detail" and policy.monthly_archive else ""
@@ -545,7 +507,6 @@ class Writer:
         if mode == "update" and content is None and not (metadata or additions or removals):
             raise WriteError("invalid_content", "Update requires content or metadata")
         metadata = _layout_metadata(previous.layer, metadata, previous.warnings)
-        metadata = _normalize_keywords(metadata, previous)
         # A plain note has no header yet. Establish the boundary before an edit
         # can introduce a leading Markdown rule or a YAML example into its body.
         before = old
@@ -659,7 +620,6 @@ class Writer:
             for node_id in ordered_targets:
                 path, raw, previous = found[node_id]
                 metadata = _layout_metadata(previous.layer, _metadata(changes[node_id]), previous.warnings)
-                metadata = _normalize_keywords(metadata, previous)
                 new, result = self._edited_document(previous, raw, metadata, today)
                 _require_content(result, previous, touched=metadata)
                 self._check_new_relations(result, previous, current_db=db)

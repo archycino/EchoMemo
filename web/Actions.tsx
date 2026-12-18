@@ -28,15 +28,7 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowRight, Check, FileText, Layers, SearchX } from "lucide-react";
-import {
-  api,
-  binding,
-  type KeywordValues,
-  Failure,
-  type Role,
-  type Task,
-  type View,
-} from "./data";
+import { api, binding, Failure, type Role, type Task, type View } from "./data";
 import "./actions.css";
 import {
   ConfirmModal,
@@ -205,10 +197,7 @@ function Composer({
   const [topic, setTopic] = useState(!!task.virtual || !!task.attach),
     [title, setTitle] = useState(task.virtual || ""),
     [summary, setSummary] = useState(""),
-    [terms, setTerms] = useState<KeywordValues>({
-      keywords: [],
-      glossary_terms: [],
-    }),
+    [keywords, setKeywords] = useState<string[]>([]),
     [id, setId] = useState(task.virtual || ""),
     [date, setDate] = useState("");
   const [period, setPeriod] = useState(false);
@@ -235,7 +224,7 @@ function Composer({
       layer: topic ? "L_topic" : "L_detail",
       title: title.trim(),
       summary: summary.trim(),
-      ...terms,
+      keywords,
       node_id: id.trim() || null,
       date: period ? date + ".." + endDate : date || null,
       content: topic ? body : detail,
@@ -356,9 +345,9 @@ function Composer({
           />
         </label>
         <KeywordField
-          value={terms}
+          value={keywords}
           change={(next) => {
-            setTerms(next);
+            setKeywords(next);
             mark();
           }}
         />
@@ -465,7 +454,7 @@ function Composer({
             disabled={
               !title.trim() ||
               !summary.trim() ||
-              !terms.keywords.length ||
+              !keywords.length ||
               !(topic ? body : detail).trim() ||
               (!topic && !folder.trim())
             }

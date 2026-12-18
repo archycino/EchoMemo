@@ -94,16 +94,17 @@ def test_creation_search_timeline_and_review(tmp_path, role_config_path):
         assert post("search", text="bird")["hits"][0]["id"] == "bird"
 
 
-def test_glossary_panel_search_and_edit_preserve_terms_and_keywords(tmp_path, role_config_path):
+def test_keyword_panel_search_and_edit(tmp_path, role_config_path):
     config = load_config(role_config_path(tmp_path))
     with panel(config) as post:
         terms = ["雾礁 Ａ７", '东岸,西岸，灯塔、"北"']
         post("create", **new("other"))
-        note = post("create", **new("watch"), glossary_terms=terms)
+        draft = new("watch")
+        draft["keywords"].extend(terms)
+        note = post("create", **draft)
         doc = post("view", node="watch")["doc"]
-        assert doc["glossary_terms"] == terms
         assert doc["keywords"] == ["记录词", *terms]
-        assert post("search", text="雾礁 a7")["hits"] == [{"id": "watch", "excerpt": "唤醒关键词 · 雾礁 Ａ７"}]
+        assert post("search", text="雾礁 a7")["hits"] == [{"id": "watch", "excerpt": "关键词 · 雾礁 Ａ７"}]
         assert post("search", text='东岸,西岸，灯塔、"北"')["hits"][0]["id"] == "watch"
         assert [hit["id"] for hit in post("search", text='"')["hits"]] == ["watch"]
         assert post("search", text="海鸟 礁")["hits"][0]["id"] == "watch"
@@ -112,37 +113,19 @@ def test_glossary_panel_search_and_edit_preserve_terms_and_keywords(tmp_path, ro
         assert post("recall", arguments={"queries": ["雾礁 a7"]})["hits"][0]["id"] == "watch"
 
         saved = post("save", node="watch", expected_hash=note["content_hash"], changes={"summary": "巡查手记"})
-        assert post("view", node="watch")["doc"]["glossary_terms"] == terms
-        revised = [terms[1], "断桥"]
-        saved = post("save", node="watch", expected_hash=saved["content_hash"], changes={"glossary_terms": revised})
-        assert post("view", node="watch")["doc"]["glossary_terms"] == revised
-        same = post("save", node="watch", expected_hash=saved["content_hash"], changes={"glossary_terms": revised})
+        assert post("view", node="watch")["doc"]["keywords"] == ["记录词", *terms]
+        changes = {"keywords": [terms[1], "断桥"]}
+        saved = post("save", node="watch", expected_hash=saved["content_hash"], changes=changes)
+        assert post("view", node="watch")["doc"]["keywords"] == changes["keywords"]
+        same = post("save", node="watch", expected_hash=saved["content_hash"], changes=changes)
         assert same["unchanged"] and same["tx_id"] is None and same["content_hash"] == saved["content_hash"]
-        assert post("search", text="雾礁 a7")["hits"]
-        assert post("recall", arguments={"queries": ["雾礁 a7"]})["hits"]
-        assert post("recall", arguments={"queries": ["断桥"]})["hits"][0]["id"] == "watch"
-        post("save", node="watch", expected_hash=saved["content_hash"], changes={"glossary_terms": []})
-        doc = post("view", node="watch")["doc"]
-        assert doc["glossary_terms"] == []
-        assert doc["keywords"] == ["记录词", *terms, "断桥"]
+        assert not post("search", text="雾礁 a7")["hits"]
+        assert not post("recall", arguments={"queries": ["雾礁 a7"]})["hits"]
         assert post("search", text="断桥")["hits"]
-        assert post("recall", arguments={"queries": ["断桥"]})["hits"]
-        assert "glossary" not in {part["key"] for part in post("briefing")}
+        assert post("recall", arguments={"queries": ["断桥"]})["hits"][0]["id"] == "watch"
+        assert "断桥" not in "".join(part["text"] for part in post("briefing"))
         with sqlite3.connect(config.data_dir / "index.sqlite") as db:
             assert db.execute("SELECT count(*) FROM usage_events").fetchone()[0] == 0
-
-
-def test_glossary_preview_keeps_first_unarchived_spelling(tmp_path, role_config_path):
-    with panel(load_config(role_config_path(tmp_path))) as post:
-        def glossary():
-            return next(part["text"] for part in post("briefing") if part["key"] == "glossary").splitlines()[1]
-
-        first = post("create", **new("a"), glossary_terms=["东港 Ａ７", "北灯"])
-        post("create", **new("b", topic=True), glossary_terms=["东港 a7", "南灯"])
-        assert glossary() == "东港 Ａ７ · 北灯 · 南灯"
-        post("save", node="a", expected_hash=first["content_hash"], changes={"status": "archived"})
-        assert glossary() == "东港 a7 · 南灯"
-        assert {hit["id"] for hit in post("search", text="东港")["hits"]} == {"a", "b"}
 
 
 def test_share_union_new_visibility_and_stale_confirmation(tmp_path, monkeypatch):

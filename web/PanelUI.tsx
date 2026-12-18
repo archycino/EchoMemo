@@ -17,12 +17,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import {
-  keywordTags,
-  keywordValues,
-  type KeywordValues,
-  type KeywordTag,
-} from "./data";
+import { keywordTags } from "./data";
 import "./panelUI.css";
 
 type Notify = (message: string, tone?: "success" | "error") => void;
@@ -72,22 +67,22 @@ export function PanelToasts({ children }: { children: ReactNode }) {
 }
 
 const separators = /[,，、\r\n]+/;
-type Entry = { tags: KeywordTag[]; text: string; index?: number };
+type Entry = { tags: string[]; text: string; index?: number };
 
 export function KeywordField({
   value,
   change,
 }: {
-  value: KeywordValues;
-  change: (next: KeywordValues) => void;
+  value: string[];
+  change: (next: string[]) => void;
 }) {
   const [entry, setEntry] = useState<Entry>();
   const input = useId(),
     hint = useId();
   const composing = useRef(false);
   const tags = entry?.tags ?? keywordTags(value);
-  function apply(items: KeywordTag[]) {
-    change(keywordValues(items));
+  function apply(items: string[]) {
+    change(keywordTags(items));
     setEntry(undefined);
   }
 
@@ -97,10 +92,8 @@ export function KeywordField({
     if (entry?.index !== undefined) {
       const index = entry.index;
       change(
-        keywordValues(
-          tags.map((tag, i) =>
-            i === index && text.trim() ? { ...tag, text } : tag,
-          ),
+        keywordTags(
+          tags.map((tag, i) => (i === index && text.trim() ? text : tag)),
         ),
       );
       setEntry({ tags, index, text });
@@ -108,15 +101,8 @@ export function KeywordField({
     }
     const pieces = split ? text.split(separators) : [text];
     const tail = pieces.pop()!;
-    const complete = pieces.length
-      ? keywordTags(
-          keywordValues([
-            ...tags,
-            ...pieces.map((word) => ({ text: word, wake: false })),
-          ]),
-        )
-      : tags;
-    change(keywordValues([...complete, { text: tail, wake: false }]));
+    const complete = pieces.length ? keywordTags([...tags, ...pieces]) : tags;
+    change(keywordTags([...complete, tail]));
     setEntry(tail ? { tags: complete, text: tail } : undefined);
   }
   const handlers = {
@@ -149,13 +135,13 @@ export function KeywordField({
       <div>
         <div className="wordTray">
           {tags.map((tag, i) => (
-            <span key={i} className={"wordTag" + (tag.wake ? " selected" : "")}>
+            <span key={i} className="wordTag">
               {entry?.index === i ? (
                 <input
                   {...handlers}
                   className="wordRename"
                   autoFocus
-                  aria-label={"重命名 " + tag.text}
+                  aria-label={"重命名 " + tag}
                   value={entry.text}
                   onFocus={(e) => e.currentTarget.select()}
                   size={Math.max(5, Math.min(26, entry.text.length * 2))}
@@ -164,53 +150,25 @@ export function KeywordField({
                 <button
                   type="button"
                   className="wordName"
-                  aria-pressed={tag.wake}
-                  aria-label={"唤醒时展示 " + tag.text}
+                  aria-label={"改名 " + tag}
                   aria-keyshortcuts="F2"
-                  title={
-                    tag.text +
-                    (tag.wake ? " · 取消唤醒时展示" : " · 唤醒时展示") +
-                    " · 双击或按 F2 改名"
-                  }
-                  onClick={() =>
-                    apply(
-                      keywordTags(value).map((item) =>
-                        item.text === tag.text
-                          ? { ...item, wake: !item.wake }
-                          : item,
-                      ),
-                    )
-                  }
-                  onDoubleClick={() =>
-                    setEntry({
-                      tags: keywordTags(value),
-                      index: i,
-                      text: tag.text,
-                    })
-                  }
+                  title={tag + " · 双击或按 F2 改名"}
+                  onDoubleClick={() => setEntry({ tags, index: i, text: tag })}
                   onKeyDown={(event) => {
-                    if (event.key === "F2") {
+                    if (["F2", "Enter", " "].includes(event.key)) {
                       event.preventDefault();
-                      setEntry({
-                        tags: keywordTags(value),
-                        index: i,
-                        text: tag.text,
-                      });
+                      setEntry({ tags, index: i, text: tag });
                     }
                   }}
                 >
-                  {tag.text}
+                  {tag}
                 </button>
               )}
               <button
                 type="button"
                 title="移除关键词"
-                aria-label={"移除关键词 " + tag.text}
-                onClick={() =>
-                  apply(
-                    keywordTags(value).filter((item) => item.text !== tag.text),
-                  )
-                }
+                aria-label={"移除关键词 " + tag}
+                onClick={() => apply(tags.filter((item) => item !== tag))}
               >
                 <X aria-hidden="true" />
               </button>
@@ -224,7 +182,7 @@ export function KeywordField({
             placeholder="添加关键词"
             className="wordAdd"
             autoComplete="off"
-            required={!value.keywords.length}
+            required={!value.length}
             value={entry?.index === undefined ? (entry?.text ?? "") : ""}
             onPaste={(event) => {
               const pasted = event.clipboardData.getData("text");
@@ -241,9 +199,7 @@ export function KeywordField({
             }}
           />
         </div>
-        <small id={hint}>
-          回车或逗号添加，单击点亮或关闭「唤醒时展示」，双击改名
-        </small>
+        <small id={hint}>回车或逗号添加，双击或按 F2 改名</small>
       </div>
     </div>
   );

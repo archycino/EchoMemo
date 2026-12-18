@@ -171,7 +171,6 @@ class Changes(Input):
     summary: str | None = None
     group: str | None = None
     keywords: list[str] | None = None
-    glossary_terms: list[str] | None = None
     importance: int | None = Field(None, ge=1, le=5)
     pinned: Literal["false", "pinned", "core"] | None = None
     status: Literal["active", "paused", "completed", "archived"] | None = None

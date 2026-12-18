@@ -82,10 +82,10 @@ def test_lower_scoring_strict_query_still_rules_out_broad_mode(index):
 
 
 def test_non_fts_matches_also_rule_out_broad_mode(index):
-    # Symbols and glossary entries match the exact index without matching FTS.
-    _note(index, "02_Notes/a.md", "catalog", "title: 🌧\nkeywords: [☂]\nglossary_terms: [雾礁 Ａ７]", "花园 pigment")
+    # Symbol-only titles and keywords match the exact index without matching FTS.
+    _note(index, "02_Notes/a.md", "catalog", "title: 🌧\nkeywords: [☂]", "花园 pigment")
     index.reconcile()
-    for term in ("🌧", "☂", "雾礁 a7"):
+    for term in ("🌧", "☂"):
         result = _recall(index, ["pigment missing", term], explain=True)
         hit, = result["hits"]
         assert hit["explanation"]["query"]["broad"]

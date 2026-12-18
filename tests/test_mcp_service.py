@@ -159,7 +159,7 @@ def test_real_mcp_stdio_all_tools_and_explicit_offline_after_daemon_stops(isolat
                 for redundant in ("先查后断", "主动记录", "dream_digest", "上下文压缩", "说法冲突"):
                     assert redundant not in initialized.instructions
                 assert all(term in tools["memory_boot"].description for term in (
-                    "新会话首次回复前", "上下文压缩后调用一次", "未压缩前不重复", "常驻细则", "唤醒关键词",
+                    "新会话首次回复前", "上下文压缩后调用一次", "未压缩前不重复", "常驻细则", "近期记忆",
                 ))
                 assert "未标 status 即为 active" in tools["memory_browse"].description
                 query_schema = tools["memory_recall"].input_schema["properties"]["queries"]

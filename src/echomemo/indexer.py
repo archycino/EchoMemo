@@ -21,7 +21,7 @@ from .modules import ModuleRegistry
 from .relations import RELATION_FIELDS, WRITTEN_RELATIONS
 from .recovery import (
     apply_schema, changed_memory_paths, connect_database, iter_memory_paths, library_lock, resolve_memory_spelling,
-    shared_database, verify_index_format,
+    INDEX_FORMAT, shared_database, verify_index_format,
 )
 from .tokenizer import MemoryTokenizer, normalize_text
 
@@ -69,7 +69,6 @@ CREATE TABLE IF NOT EXISTS nodes (
     raw_date TEXT NOT NULL,
     updated_date TEXT NOT NULL,
     keywords_json TEXT NOT NULL,
-    glossary_json TEXT NOT NULL,
     headings_json TEXT NOT NULL,
     body_markdown TEXT NOT NULL,
     char_count INTEGER NOT NULL,
@@ -251,19 +250,19 @@ class SnapshotIndex:
             """
             INSERT INTO nodes (
                 node_id, rel_path, folder, layer, topic_group, module_type, status, pinned, title, summary, snapshot,
-                importance, anchor_date, raw_date, updated_date, keywords_json, glossary_json, headings_json,
+                importance, anchor_date, raw_date, updated_date, keywords_json, headings_json,
                 body_markdown, char_count, est_tokens, mtime_ns, file_size, content_hash
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (doc.id, doc.rel_path, doc.folder, doc.layer, doc.group, doc.module_type, doc.status, doc.pinned,
              doc.title, doc.summary, doc.snapshot, doc.importance, doc.anchor_date, doc.date, doc.updated,
-             _json(doc.keywords), _json(doc.glossary_terms), _json(headings), doc.body, len(doc.body),
+             _json(doc.keywords), _json(headings), doc.body, len(doc.body),
              estimate_tokens(doc.body), row.mtime_ns, row.size, doc.content_hash),
         )
         connection.execute("DELETE FROM missing_fields WHERE node_id=?", (doc.id,))
         if doc.missing_fields:
             connection.execute("INSERT INTO missing_fields VALUES (?,?)", (doc.id, json.dumps(doc.missing_fields)))
-        exact_terms = (doc.title, *doc.keywords, *doc.glossary_terms)
+        exact_terms = (doc.title, *doc.keywords)
         connection.executemany("INSERT OR IGNORE INTO exact_terms VALUES (?, ?)",
                                ((doc.id, normalize_text(t)) for t in exact_terms))
         fields = search_fields(doc.title, doc.keywords, doc.summary, doc.snapshot, headings, doc.body)
@@ -462,7 +461,10 @@ class Indexer(SnapshotIndex):
         with closing(self.connect()) as connection, connection:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.execute("BEGIN IMMEDIATE")
-            verify_index_format(connection)
+            if verify_index_format(connection) == 8:
+                from .upgrade_v8 import upgrade_index
+
+                upgrade_index(connection, INDEX_FORMAT)
             apply_schema(connection, _SCHEMA + _SECTIONS_SCHEMA + _RELATIONS_SCHEMA + _USAGE_SCHEMA)
 
     def parser_is_current(self, connection: sqlite3.Connection) -> bool:

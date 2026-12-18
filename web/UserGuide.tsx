@@ -469,7 +469,9 @@ export function UserGuide() {
                   「阅读」
                 </div>
                 <p>
-                  按主题、时间或文件夹翻看和搜索记忆。在编辑页单击关键词，点亮后每次唤醒都会展示。再点一次取消展示，仍可搜索。双击关键词可以改名。右侧可调整常驻、生命周期、重要程度与主题归属。顺着正文下方的「记忆脉络」能看到前后经过。
+                  按主题、时间或文件夹翻看和搜索记忆。编辑时用回车或逗号添加关键词，双击或按
+                  F2 改名，点 ×
+                  删除。右侧可调整常驻、生命周期、重要程度与主题归属。顺着正文下方的「记忆脉络」能看到前后经过。
                 </p>
               </div>
               <div className="entryCard">
@@ -503,7 +505,6 @@ export function UserGuide() {
                   <i style={{ flex: 28, background: "var(--accent)" }} />
                   <i style={{ flex: 38, background: "var(--wake-topics)" }} />
                   <i style={{ flex: 24, background: "var(--wake-recent)" }} />
-                  <i style={{ flex: 10, background: "var(--wake-glossary)" }} />
                 </div>
                 <div className="miniLegend">
                   <span>
@@ -517,10 +518,6 @@ export function UserGuide() {
                   <span>
                     <i style={{ background: "var(--wake-recent)" }} />
                     近期记忆
-                  </span>
-                  <span>
-                    <i style={{ background: "var(--wake-glossary)" }} />
-                    唤醒关键词
                   </span>
                 </div>
                 <p>
@@ -567,7 +564,7 @@ export function UserGuide() {
                   </span>
                 </dt>
                 <dd>
-                  按字词匹配标题、关键词、摘要和正文。关键词可填别名或常用说法。「唤醒时展示」不额外增加检索分数。检索在本机完成，可同时查本库和别人共享给你的记忆。
+                  按字词匹配标题、关键词、摘要和正文。关键词可填别名或常用说法。检索在本机完成，可同时查本库和别人共享给你的记忆。
                 </dd>
               </div>
               <div className="guideCard">

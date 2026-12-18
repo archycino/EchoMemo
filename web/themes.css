@@ -83,5 +83,4 @@
   --review-unreviewed-text: #fff;
   --wake-topics: color-mix(in srgb, var(--accent) 55%, var(--status-active));
   --wake-recent: var(--status-paused);
-  --wake-glossary: var(--status-completed);
 }

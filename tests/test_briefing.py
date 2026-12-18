@@ -55,11 +55,11 @@ def test_layers_navigation_and_folding(writer):
     add(writer, "stable_detail", pinned="pinned", topics=["core_agent"], summary="概要常驻明细")
     add(writer, "recent_detail", topics=["core_agent"], summary="这周的经历")
     add(writer, "archived_detail", topics=["core_agent"], status="archived",
-        summary="普通归档明细", glossary_terms=["普通归档词"])
-    add(writer, "archived_core", pinned="core", status="archived", glossary_terms=["核心归档词"])
+        summary="普通归档明细", keywords=["普通归档词"])
+    add(writer, "archived_core", pinned="core", status="archived", keywords=["核心归档词"])
     add(writer, "archived_core_topic", layer="L_topic", pinned="core", status="archived")
     add(writer, "archived_pinned_detail", pinned="pinned", status="archived",
-        topics=["core_agent", "archived_core_topic"], summary="归档常驻明细", glossary_terms=["常驻归档词"])
+        topics=["core_agent", "archived_core_topic"], summary="归档常驻明细", keywords=["常驻归档词"])
     add(writer, "overview_pinned", layer="L_topic", pinned="pinned", group="观察记录", summary="概要常驻抽屉")
     add(writer, "overview_archived_pinned", layer="L_topic", pinned="pinned", status="archived",
         summary="归档常驻抽屉")
@@ -67,13 +67,13 @@ def test_layers_navigation_and_folding(writer):
     add(writer, "overview_folded", layer="L_topic", importance=1)
     add(writer, "overview_archived_folded", layer="L_topic", importance=5, status="archived",
         summary="普通归档抽屉概要")
-    add(writer, "keyword_detail", glossary_terms=["雾灯", "风标"])
-    add(writer, "keyword_detail_other", glossary_terms=["雾灯"])
+    add(writer, "keyword_detail", keywords=["雾灯", "风标"])
+    add(writer, "keyword_detail_other", keywords=["雾灯"])
 
     briefing = Briefing(writer, now=lambda: NOW)
     result = briefing.build()
     parts = briefing.preview()
-    assert list(parts) == ["opening", "core", "topics", "recent", "glossary"]
+    assert list(parts) == ["opening", "core", "topics", "recent"]
     assert parts["opening"] == (
         f"<{writer.config.persona.wrapper_tag}>\n{writer.config.persona.opening}\n"
         "当前日期：2026-12-04（Asia/Hong_Kong）\n\n"
@@ -103,7 +103,7 @@ def test_layers_navigation_and_folding(writer):
     assert "当前态势：最热抽屉的更新" in text
     assert "[overview_folded]" in text
     assert "观察记录" in text
-    assert text.count("雾灯") == 1
+    assert "雾灯" not in text and "风标" not in text
     assert result.layers["core"] == 4
     assert result.layers["pinned_topics"] == result.layers["pinned_details"] == 2
 

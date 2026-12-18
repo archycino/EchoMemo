@@ -89,7 +89,7 @@ $exe = Join-Path $programDir 'EchoMemo.exe'
 
 ## 文本搬移和读写
 
-用临时角色重放一次日常整理。给较早的日记补关键词，确认维护日刷新、事件日和唤醒里的近期顺序不变。检查同日、无事件日、未来日期和跨午夜建角。给已有多条关系的记忆按编号增加一条，精读新旧两端，预览撤回后在副本执行并逐字节比对。用只在旧展示列表里出现的名字查原文，确认未编辑时保留完整匹配。取消展示后作为关键词继续可查。用真实聊天软件验收时分别记录问题、实际查词、打开的原文和最终答复。只看检索名次无法判断是否答对。
+用临时角色重放一次日常整理。给较早的日记补关键词，确认维护日刷新、事件日和唤醒里的近期顺序不变。检查同日、无事件日、未来日期和跨午夜建角。给已有多条关系的记忆按编号增加一条，精读新旧两端，预览撤回后在副本执行并逐字节比对。用旧格式的临时库验证升级。核对每个旧名称都能按完整关键词和片段找回，保留库标识与历史。用真实聊天软件验收时分别记录问题、实际查词、打开的原文和最终答复。只看检索名次无法判断是否答对。
 
 写入中断专项运行 `python -m pytest tests/test_interrupted_writes.py tests/test_writer_recovery.py tests/test_history.py tests/test_trash.py`。先核对普通追加和重开，再让编辑器在移开原文前、原位置空出后分别保存。既查磁盘上的每个版本，也查最后的索引、历史、事务号和重试收据。测试批量中断时，分别验证自动续写和手动停止，确认前一篇不会被重复修改，后一篇不会在停止后补写。
 
@@ -111,12 +111,12 @@ $exe = Join-Path $programDir 'EchoMemo.exe'
 
 ### 整理与跨会话接续
 
-在临时库运行 `python -m pytest tests/test_unchanged_writes.py tests/test_organizing.py tests/test_history.py tests/test_dreaming.py tests/test_glossary_recall.py tests/test_shared_query.py tests/test_mcp_service.py`。在 `web/` 构建后运行 `npm test -- glossary.spec.mjs history.spec.mjs panel.spec.mjs --workers=1`。
+在临时库运行 `python -m pytest tests/test_unchanged_writes.py tests/test_organizing.py tests/test_history.py tests/test_dreaming.py tests/test_keywords.py tests/test_upgrade_v8.py tests/test_shared_query.py tests/test_mcp_service.py`。在 `web/` 构建后运行 `npm test -- keywords.spec.mjs history.spec.mjs panel.spec.mjs --workers=1`。
 
 1. 先登记一篇旧文，隔天重复挂载、重复加关系，核对磁盘字节、修改时间、维护日、事务和待整理数。混批只改变另一篇，旧哈希提交仍应提示冲突。
 2. 比较同批精读返回的 UTF-8 字节数，核对所属主题、共享来源、虚拟入口、分节和后继关系。普通目录保持简短，按需展开元数据后续页不丢选择。
 3. 在 OpenCode 的独立配置和临时角色里做一笔有事项号的实改，重复提交一次原值，登记最终哈希。换新会话，按上轮理由找到已登记的原文，核对可回答的问题和实际修订。分别记录宿主送达、助手自行选择的工具和最终结果。
-4. 同轮改主题和明细，另手改其中一篇。预览只保留有冲突的事项，引用仍在用的标题、新建或回收须另核对依赖。检查关键词标签的改名、去重、取消展示和删除。核对未提交输入、旧文件含逗号的专名、简报去重、重建与撤回，再检查双链歧义和关系自指。
+4. 同轮改主题和明细，另手改其中一篇。预览只保留有冲突的事项，引用仍在用的标题、新建或回收须另核对依赖。检查关键词标签的添加、改名、去重和删除。核对未按回车的输入、含逗号的专名、重建与撤回，确认仅出现在关键词中的专名不进入唤醒简报，再检查双链歧义和关系自指。
 
 ### 查阅指引与回归
 
@@ -194,7 +194,7 @@ Windows 完整安装和工作台更新都取自公开 `main` 上同一个 `vX.Y.
 
 3. 将 ZIP、同名 `.sha256` 和 JSON 作为同一次构建验收。核对 JSON 与 ZIP 内 `app/<版本>/release.json` 逐字节一致。用隔离库分别测试新装和从上一个已发布版本升级，核对程序文件、库 ID、默认绑定、原文、MCP 参数、后台切换和再次检查。核对失败回退。实际发布前检查公开文件和更新说明。
 4. 获得发布授权后，从公开仓副本复核远端 `main` 未变，只推送该分支和对应标签，例如 `git push --atomic origin main refs/tags/v0.6.1`。在同一标签下创建 GitHub Release 草稿，上传三个文件，核对附件名称、大小和 SHA-256 后发布为最新正式版。保留已发标签和历史。草稿、预发布和单独的源码提交不会触发更新。
-5. 从 GitHub 重新取回公开提交和附件，确认 `releases/latest` 指向该标签，下载文件与本地候选一致，公开源码能还原清单内的应用文件。用已安装的 Windows 包再检查一次版本。用原版 0.6.0 发行包验证增量更新至 0.6.1。在隔离库核对旧示例和个人绑定未变，并与同版新装的应用文件逐项比较。
+5. 从 GitHub 重新取回公开提交和附件，确认 `releases/latest` 指向该标签，下载文件与本地候选一致，公开源码能还原清单内的应用文件。用已安装的 Windows 包再检查一次版本。使用原版 0.6.0 检查 0.6.1 时，应提示使用完整包。在隔离库核对格式 8 到 9 的升级、原文、库标识和角色绑定。同号旧包应另用新目录安装。对于兼容的后续版本，另测增量更新并与新装应用逐文件比较。
 
 ### 客户端验证
 

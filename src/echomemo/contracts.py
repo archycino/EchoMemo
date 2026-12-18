@@ -165,10 +165,7 @@ class _WriteArguments(_Arguments):
         description="仅明细可用（主题不可嵌套）。完整所属主题 ID 列表（整表替换，未知 ID 形成虚拟主题）；仅增删归属优先用 memory_manage(action='topic_retag')。",
     )
     summary: str | None = Field(None, description="一句话结论与适用情境（create 必填）。")
-    keywords: list[str] | None = Field(None, description="全部关键词，含别名、常用说法及唤醒关键词（create 必填；整表替换）。只删关键词时同步取消展示。")
-    glossary_terms: list[str] | None = Field(
-        None, description="唤醒时展示的关键词子集（整表替换）。未归档时在简报中展示。新增的词自动补入 keywords，传 [] 只取消展示。",
-    )
+    keywords: list[str] | None = Field(None, description="关键词、别名和常用说法（create 必填，传入即整表替换）。")
     importance: int | None = Field(default=None, description="重要度（1–5 整数）。")
     date: str | None = Field(
         None,

@@ -96,7 +96,6 @@ export type Doc = Record<
     snapshot: string;
 
     keywords: string[];
-    glossary_terms: string[];
     topic_ids: string[];
     content_hash: string;
     updated: string;
@@ -121,40 +120,22 @@ export type View = {
   doc: Doc | null;
 };
 export type Draft = { base: Doc; value: Doc };
-export type KeywordValues = Pick<Doc, "keywords" | "glossary_terms">;
-export type KeywordTag = { text: string; wake: boolean };
 
 // Fold each character independently (final sigma, ß and dotted/dotless I).
 // The writer applies Python's canonical normalize_text again before saving.
-export function keywordKey(text: string) {
+function keywordKey(text: string) {
   return Array.from(text.normalize("NFKC").trim(), (char) =>
     char === "ı" ? char : char.toLowerCase().toUpperCase().toLowerCase(),
   ).join("");
 }
 
-export function keywordTags({ keywords, glossary_terms }: KeywordValues) {
-  const names = new Map<string, KeywordTag>();
-  function add(word: string, wake: boolean) {
+export function keywordTags(words: string[]) {
+  const names = new Map<string, string>();
+  for (const word of words) {
     const key = keywordKey(word);
-    if (!key) return;
-    const existing = names.get(key);
-    if (!existing) names.set(key, { text: word.trim(), wake });
-    else if (wake) existing.wake = true;
+    if (key && !names.has(key)) names.set(key, word.trim());
   }
-  keywords.forEach((word) => add(word, false));
-  glossary_terms.forEach((word) => add(word, true));
   return [...names.values()];
-}
-
-export function keywordValues(tags: KeywordTag[]): KeywordValues {
-  const clean = keywordTags({
-    keywords: tags.map((tag) => tag.text),
-    glossary_terms: tags.filter((tag) => tag.wake).map((tag) => tag.text),
-  });
-  return {
-    keywords: clean.map((tag) => tag.text),
-    glossary_terms: clean.filter((tag) => tag.wake).map((tag) => tag.text),
-  };
 }
 
 export function changes({ base, value }: Draft) {
@@ -180,15 +161,10 @@ export function changes({ base, value }: Draft) {
       })
       .map((k) => [k, value[k]]),
   );
-  // Compare what the user actually edited. Merely opening a legacy note (or
-  // toggling twice) must not promote wake-only names or reorder its header.
-  if (
-    base.keywords !== value.keywords ||
-    base.glossary_terms !== value.glossary_terms
-  ) {
-    const tags = keywordTags(value);
-    if (JSON.stringify(keywordTags(base)) !== JSON.stringify(tags))
-      Object.assign(patch, keywordValues(tags));
+  if (base.keywords !== value.keywords) {
+    const words = keywordTags(value.keywords);
+    if (JSON.stringify(keywordTags(base.keywords)) !== JSON.stringify(words))
+      Object.assign(patch, { keywords: words });
   }
   return patch;
 }

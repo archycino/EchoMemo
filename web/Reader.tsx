@@ -119,7 +119,6 @@ type Reading = Pick<
   | "date"
   | "group"
   | "keywords"
-  | "glossary_terms"
   | "evolution"
 > &
   Partial<
@@ -260,7 +259,7 @@ export function Reader({
   open: (id: string) => void;
 }) {
   const topic = d.layer === "L_topic";
-  const tags = keywordTags(d);
+  const tags = keywordTags(d.keywords);
   const wiki = { targets: d.wiki_targets, notes: d.note_refs, open };
   const ids = new Set(
     view?.links.filter((pair) => pair[1] === d.id).map((pair) => pair[0]),
@@ -292,15 +291,8 @@ export function Reader({
         )}
         {tags.length > 0 && (
           <div className="keyTerms" aria-label="关键词">
-            {tags.map(({ text, wake }) => (
-              <span
-                key={text}
-                className={wake ? "wakeWord" : undefined}
-                title={wake ? "唤醒时展示" : undefined}
-                aria-label={wake ? text + "，唤醒时展示" : undefined}
-              >
-                #{text}
-              </span>
+            {tags.map((text) => (
+              <span key={text}>#{text}</span>
             ))}
           </div>
         )}
@@ -360,7 +352,10 @@ export function EditorialFields({
           onChange={(e) => change({ summary: e.target.value })}
         />
       </label>
-      <KeywordField value={d} change={change} />
+      <KeywordField
+        value={d.keywords}
+        change={(keywords) => change({ keywords })}
+      />
     </fieldset>
   );
 }

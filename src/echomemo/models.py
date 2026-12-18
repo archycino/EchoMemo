@@ -96,7 +96,6 @@ class MemoryDocument:
     snapshot: str
     topics: tuple[str, ...]
     keywords: tuple[str, ...]
-    glossary_terms: tuple[str, ...]
     note_refs: tuple[str, ...]
     updates: tuple[str, ...]
     extends: tuple[str, ...]

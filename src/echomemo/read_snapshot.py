@@ -19,7 +19,7 @@ def read_snapshot(connection: sqlite3.Connection, modules: ModuleRegistry, node_
     cursor = connection.execute("""
         SELECT node_id AS id, rel_path, layer, folder, topic_group AS "group", module_type, status, pinned,
                title, raw_date AS date, anchor_date, updated_date AS updated, summary, snapshot,
-               importance, content_hash, keywords_json, glossary_json, headings_json, body_markdown AS body
+               importance, content_hash, keywords_json, headings_json, body_markdown AS body
         FROM nodes WHERE node_id=?
     """, (node_id,))
     cursor.row_factory = sqlite3.Row
@@ -28,7 +28,6 @@ def read_snapshot(connection: sqlite3.Connection, modules: ModuleRegistry, node_
         raise WriteError("not_found", "The memory node was not found", id=node_id)
     value = dict(row)
     value["keywords"] = json.loads(value.pop("keywords_json"))
-    value["glossary_terms"] = json.loads(value.pop("glossary_json"))
     value["sections"] = json.loads(value.pop("headings_json"))
     if section_idx is not None or section is not None:
         value["body"], value["selected_section_idx"] = _read_section(connection, node_id, section_idx, section, value["body"])

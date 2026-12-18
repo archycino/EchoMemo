@@ -958,7 +958,7 @@ dialog:has(.compare) {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 .wordTag,
-.keyTerms .wakeWord {
+.keyTerms > span {
   display: inline-flex;
   align-items: center;
   border-radius: 20px;
@@ -966,12 +966,6 @@ dialog:has(.compare) {
   color: var(--text-2);
   background: var(--bg-paper);
   border: 1px solid var(--line);
-}
-.wordTag.selected,
-.keyTerms .wakeWord {
-  color: var(--bg-paper);
-  background: var(--accent);
-  border-color: var(--accent);
 }
 .wordTag button {
   display: inline-flex;
@@ -1027,27 +1021,22 @@ dialog:has(.compare) {
 .wordField .wordTray input.wordRename {
   background: var(--bg-paper);
 }
-.wordField small,
-.reviewKeywordHint {
+.wordField small {
   display: block;
   font-size: 12px;
   line-height: 1.5;
   margin-top: 3px;
   color: var(--text-2);
 }
-.keyTerms .wakeWord {
-  padding: 1px 7px;
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
 .keyTerms > span {
+  padding: 2px 8px;
   overflow-wrap: anywhere;
 }
 .keyTerms {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 5px 14px;
+  gap: 5px;
   color: var(--text-2);
   font-size: 13px;
   margin-top: 14px;

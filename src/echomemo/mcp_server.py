@@ -36,7 +36,7 @@ _ARCHIVED_PIN_REMINDER = (
 )
 _DESCRIPTIONS = {
     "memory_boot": (
-        "新会话首次回复前或上下文压缩后调用一次（未压缩前不重复调用），唤醒当前固定角色的记忆简报（核心全文、常驻与活跃主题、常驻细则、近期记忆与唤醒关键词）。\n"
+        "新会话首次回复前或上下文压缩后调用一次（未压缩前不重复调用），唤醒当前固定角色的记忆简报（核心全文、常驻与活跃主题、常驻细则、近期记忆）。\n"
         "- 若角色不符、身份无法确认或简报提示记忆暂不可用，停止读写并说明。\n"
         "- 默认读缓存；传 refresh=true 先核对磁盘改动再重建。"
     ),
@@ -47,7 +47,7 @@ _DESCRIPTIONS = {
         "- 整理时可传 include_meta=true 展开维护日、目录、重要度、常驻及主题属性。按返回的 next 续页（共享续页须带 owner）。"
     ),
     "memory_recall": (
-        '检索记忆，例如 {"queries":["北馆换班"]}。优先用名字、原话或短线索，简报里的唤醒关键词也可直接查。缺少线索时用 memory_browse。\n'
+        '检索记忆，例如 {"queries":["北馆换班"]}。优先用名字、原话或短线索。缺少线索时用 memory_browse。\n'
         "- 方式：默认 method=\"keyword\" 按词查本库与已授权共享（本来源本页仅放宽拆词命中时返回 match_mode=\"broad\"）。"
         "只记得大意或措辞不同时用 method=\"vector\" 按大意查本库，查询与语境提示会发送给已配置的接口。\n"
         "- 演进与追读：hits 提供 node_id、摘要、日期、正文片段（snippet/section_idx）与直接关联（related），主题命中标 topic=true。"
@@ -69,8 +69,7 @@ _DESCRIPTIONS = {
         "- 四种 mode：create 新建（必填 title、summary、keywords、content。folder 默认 03_Journal，建主题传 00_Topics）；append 同事件末尾追加；"
         "patch 替换正文中唯一匹配的 old_text；update 仅改元数据或传入 content 整篇替换正文。\n"
         "- 编辑边界：编辑只传改动字段并带 expected_hash，遇 conflict 先重读。unchanged=true 表示内容已符合请求，未写盘。事件日未变时省略 date。"
-        "增删主题归属用 memory_manage(action=\"topic_retag\")。topics、keywords、glossary_terms、note_refs 直接传列表均为整表替换。"
-        "glossary_terms 是唤醒时展示的关键词。改名或新增展示时同时传两栏，取消展示仍保留关键词。只删关键词可只传 keywords，同步撤下对应展示。\n"
+        "增删主题归属用 memory_manage(action=\"topic_retag\")。topics、keywords、note_refs 直接传列表均为整表替换。\n"
         '- 增删关系用 add_relations / remove_relations，只传目标 ID，如 add_relations={"derives":["E09"]} 保留原有依据。'
         '直接传 derives=["E09"] 会整表替换为这一条，其他关系字段同理。\n'
         "- 独立事件与关系：新事件或事实变化请新建并连向旧篇——updates（变更事实/约定，正文写清何时、改了什么、什么沿用）、"

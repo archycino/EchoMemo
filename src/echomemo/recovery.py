@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 from .config import is_valid_memory_path, is_valid_path_component
 from .errors import IndexErrorState, WriteError
 
-INDEX_FORMAT = 8
+INDEX_FORMAT = 9
 _RECOVERY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS git_reviewed (version TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS originals (hash TEXT PRIMARY KEY, raw BLOB NOT NULL);
@@ -402,10 +402,11 @@ def existing_library_id(root: Path, role: str) -> str:
     return identity
 
 
-def verify_index_format(connection: sqlite3.Connection) -> None:
+def verify_index_format(connection: sqlite3.Connection) -> int:
     saved = connection.execute("SELECT value FROM meta_state WHERE key='index_format'").fetchone()
-    if not saved or saved[0] != str(INDEX_FORMAT):
+    if not saved or saved[0] not in {"8", str(INDEX_FORMAT)}:
         raise IndexErrorState("Unsupported database format. Stop the service and use rebuild --from-markdown to back up local state and rebuild from Memory.")
+    return int(saved[0])
 
 
 def shared_database(memory_root: Path, proposed: Path, role: str, *, initialize: bool = True) -> Path:

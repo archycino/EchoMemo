@@ -12,6 +12,7 @@ import tomllib
 from types import MappingProxyType
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import upgrade_v8
 from .models import Layer
 
 
@@ -106,7 +107,6 @@ class PersonaConfig:
     overview_intro: str = "需要核对具体内容时，可以检索或按标识精读。"
     folded_topics_prefix: str = "其他主题"
     recent_heading: str = "近期记忆"
-    glossary_heading: str = "唤醒关键词"
     pinned_details_heading: str = "常驻细则与备忘"
 
     @property
@@ -369,6 +369,7 @@ def load_config(path: str | Path, *, use_environment: bool = True) -> Config:
     if not isinstance(memory.get("include_detail_titles", False), bool):
         raise ConfigError("memory.include_detail_titles must be true or false")
     persona = table(settings.get("persona", {}), "persona")
+    upgrade_v8.read_persona(persona)
     server = table(settings.get("server", {}), "server")
     _check_keys(memory, set(MemoryConfig.__dataclass_fields__) - {"memory_dir"}, "memory")
     _check_keys(persona, PersonaConfig.__dataclass_fields__, "persona")

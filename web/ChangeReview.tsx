@@ -81,11 +81,6 @@ function Compare({
 }) {
   return (
     <>
-      {/(?:^|\n)[+ -]glossary_terms\s*:/m.test(diff) && (
-        <p className="reviewKeywordHint">
-          唤醒关键词 · 原文字段 <code>glossary_terms</code>
-        </p>
-      )}
       {diff ? (
         <pre className="patch">
           {diff

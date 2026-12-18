@@ -95,7 +95,6 @@ const fieldNames: Record<string, string> = {
   status: "生命周期",
   pinned: "常驻",
   keywords: "关键词",
-  glossary_terms: "唤醒关键词",
   topic_ids: "所属主题",
   ...relationFields,
 };
@@ -764,9 +763,7 @@ function App() {
       else reload((x) => x + 1);
       if (
         payload.content !== undefined ||
-        ["title", "summary", "keywords", "glossary_terms"].some(
-          (k) => k in patch,
-        )
+        ["title", "summary", "keywords"].some((k) => k in patch)
       )
         tell(result.unchanged ? "内容没有变化" : "已保存");
     } catch (e) {

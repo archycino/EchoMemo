@@ -628,5 +628,5 @@ def test_pending_bytes_and_sections_survive_restart(sandbox):
         with pytest.raises(WriteError, match="More than one"):
             service.memory_read("nested", section="Repeat")
         with service.indexer.snapshot() as db:
-            assert db.execute("SELECT value FROM meta_state WHERE key='index_format'").fetchone() == ("8",)
+            assert db.execute("SELECT value FROM meta_state WHERE key='index_format'").fetchone() == ("9",)
             assert not db.execute("PRAGMA foreign_key_check").fetchall()
